@@ -10,7 +10,11 @@ python -m agent_controller.cli advance-pr --repo OWNER/REPO --pr 123 --policy po
 
 GitHub認証と操作許可は既存 `request-codex-review` / `request-codex-remediation` と同じ。`GITHUB_TOKEN` はファイルや公開証拠へ書かない。変更パス制限は対象Issueに合わせる。
 
-ローカルpolicy例（時刻は実際の観測時刻に置き換える）：
+### 容量観測（手動policy / live Codex opt-in）
+
+既定は従来どおり手動policy方式を維持する。ローカル `codex app-server` から実測容量を直接読む場合は `--codex-live-capacity` を明示指定する（必要に応じ `--codex-command` / `--codex-timeout` を併用）。`--codex-live-capacity` 無しで `--codex-command` / `--codex-timeout` を指定するとエラーで停止する（既存の `--codex-bin` は手動モードでも従来どおり許容される）。
+
+手動policy例（時刻は実際の観測時刻に置き換える）：
 
 ```json
 {
@@ -28,7 +32,29 @@ GitHub認証と操作許可は既存 `request-codex-review` / `request-codex-rem
 }
 ```
 
-容量観測の有効期間は5分。`AVAILABLE` / `DEGRADED` と既知の観測元が必要で、`UNKNOWN`・期限切れ・reset時刻到達では再観測を求める。既存 `recommend_provider` を再利用し、追加課金が必要／不明なら停止する。Codexのquota自動取得や有料fallbackはない。
+`--codex-live-capacity` を使う場合のローカルpolicy例（`capacity` の手動転記は不要、実行時にpolicyファイルは書き換えない）：
+
+```text
+python -m agent_controller.cli advance-pr --repo OWNER/REPO --pr 123 --policy policy.local.json --allowed-paths "agent_controller/*" "tests/*" "docs/*" --codex-live-capacity --apply
+```
+
+```json
+{
+  "allowed_actions": ["REQUEST_CODEX_REVIEW", "REQUEST_CODEX_REMEDIATION"],
+  "trusted_review_request_authors": ["OWNER"],
+  "advance_pr": {
+    "max_remediation_rounds": 3,
+    "additional_paid_usage_required": false
+  }
+}
+```
+
+- **遅延収集:** 既存plannerが `EXECUTABLE` と判定し、`additional_paid_usage_required: false` が確認できたレビュー／修正要求に限り `capacity_collect.read_codex_rate_limits_result` を呼ぶ（ダッシュボードJSONは経由しない）。`WAIT_CI`・`WAIT_CURRENT_HEAD_REVIEW`・`HUMAN_GATE_READY` や拒否／不要状態では収集しない。
+- **対象poolとfail-closed:** 応答の `ordinaryUsageAllowed` が `false`（`ORDINARY_USAGE_NOT_ALLOWED`）または `null` の場合は停止する。曖昧でない `codex` バケットの `codex-five-hour` と `codex-weekly` の両方を `codex_capacity` と `provider_capacity` (`recommend_provider`) で評価し、枯渇・枠欠落・曖昧（複数バケットや未分類窓など）・取得失敗・`UNKNOWN`・期限切れ／`resetsAt` 欠落または到達では `WAIT_CAPACITY` で停止し、手動 `capacity` への暗黙fallbackや有料fallbackは行わない（手動モードの任意 `reset_at` 互換性は維持）。
+- **独立観測と投稿直前鮮度:** dry-run と `--apply` は独立に観測する。観測有効期間は300秒で、`--apply` では要求投稿の最終ゲート直前まで300秒以内かつreset未到達を維持し、executorが読んだ最新policyと `additional_paid_usage_required: false` の整合性も最終ゲートで照合する。
+- **AC-7（実利用効果）:** 実利用での手動転記回数削減の測定はコード統合とは別に追跡され、本手順書更新時点では未測定。
+
+容量観測の有効期間は5分。`AVAILABLE` / `DEGRADED` と既知の観測元が必要で、`UNKNOWN`・期限切れ・reset時刻到達では再観測を求める。既存 `recommend_provider` を再利用し、追加課金が必要／不明なら停止する。手動モードでCodexのquota自動取得や有料fallbackはない。
 
 | state | 次の操作 |
 |---|---|
@@ -41,7 +67,7 @@ GitHub認証と操作許可は既存 `request-codex-review` / `request-codex-rem
 | `STOP_TASK_OBSERVATION_REQUIRED` | `View Task` を開き、完了と適用可否を確認 |
 | `STOP_FOR_HUMAN_APPLY` | `View Task → Update branch`、その後再実行 |
 | `STOP_HEAD_CHANGED` | 新HEADで再実行。以前のCI・レビューは使わない |
-| `WAIT_CAPACITY` | 容量・追加費用を再観測してpolicy更新 |
+| `WAIT_CAPACITY` | `--codex-live-capacity` ならローカルCodex容量・追加費用policyを確認して再実行（手動・有料fallbackなし）；手動モードは容量・追加費用を再観測してpolicy更新 |
 | `STOP_BUDGET` | 人間が修正計画を見直す |
 | `HUMAN_GATE_READY` | 表示されたPR・HEAD・CI・レビューを確認し、人間がReadyを判断 |
 
@@ -84,3 +110,31 @@ UIで直接確認できた状態は、任意のローカルJSONを `--codex-task
 `status` は `running` / `complete_pending_apply` / `failed`。repo・PR・source-headが一致したときだけ使い、人間の観測という出所を保つ。古いファイルは使い回さず状態を再確認する。これは停止先を選ぶ補助であり、GitHub公開・レビュー成功・Ready権限の証拠にはならない。完了・適用待ちは未実装と違うため、Update branchが利用できる間は同じ修正を再実装しない。適用後はGitHubの新HEADを読み、CIと独立レビューを取り直す。
 
 常駐監視、別providerへの自動切替、runnerやowner-machine操作は対象外。Ready後のmergeも人間が判断する。
+
+## Draft作成・push直後の有界follow（#340）
+
+実装エージェントはDraft作成またはpush後に、検証済みのPR番号と40桁のHEADを指定して起動できる。既定は読み取り専用。対象・HEAD・許可する操作が明示された実行計画でのみ `--apply` を付け、既存policy、指摘集合の確認、追加課金禁止を満たす。新HEADでは、そのHEADを指定して別のfollowを起動する。
+
+```text
+python -m agent_controller.cli advance-pr --follow --repo OWNER/REPO --pr 123 --expected-head FULL_SHA --policy policy.local.json --allowed-paths "agent_controller/*" "tests/*" "docs/*" --codex-live-capacity --interval 60 --max-polls 60 --max-elapsed-seconds 3600 --result-file follow-123.json
+```
+
+- `WAIT_CI` と `WAIT_CURRENT_HEAD_REVIEW` の間だけ再観測する。要求が実行可能になってから容量を取得する。dry-runは実行可能な操作を表示した時点で終了する。現HEADへ同じレビュー要求を繰り返さない。
+- `HUMAN_GATE_READY` は人間のReady判断で停止する。修正要求を投稿したとき、または既存要求を見つけたときは、[#200](https://github.com/oimus1976/agent-controller/issues/200) に従って停止し、必要に応じて人間が `View Task → Update branch` を確認する。HEADが動いた場合は両SHAを記録する。差分の観測後にbaseが変わった場合はスコープを再確認するため停止する。
+- 観測と待機の合計は `--max-elapsed-seconds`、観測回数は `--max-polls` で制限する。各観測の外部呼び出しを含む上限は残り時間と120秒の短い方。処理中のタイムアウトでは、投稿が届いた可能性を残して停止するため、再実行前にGitHub上の要求を確認する。
+- 同じPRのfollow、`advance-pr --apply`、`reconcile-pr` は同じローカルロックを使う。競合したfollowは `STOP_CONFLICT` を同じディレクトリの競合専用JSONに保存する。保存先は標準出力の `result_file`、実行中の処理の保存先は `shared_result_file` で確認できる。単発dry-runはロックを取得しない。残ったロックを自動解除しない。
+- 終了結果は指定したローカルJSONへ原子的に書き、標準出力にも返す。省略時は同じOS一時ディレクトリにあるPRロックと同じ名前の `.result.json`。複数PRに同一の結果ファイルを指定しない。通知は既定で無効。`--notify-mode bell|windows-toast|command` は結果保存後に一度だけ実行し、別枠で10秒に制限する。`command` にはローカル実行ファイルまたは `.py` を指定し、結果ファイルの絶対パスが単一引数で渡る。通知失敗でも結果から停止理由を読める。Windowsトーストは対話デスクトップに依存する。
+
+### 起動したエージェントの終了後も続ける場合
+
+作業用worktreeと既存のGitHub認証が使えるホスト上で、一回限りのPythonプロセスとして起動する。Windows PowerShellでは作業用worktreeで以下を実行する。例の相対パスはworktree内を指す。標準出力と標準エラーは起動ごとに別ファイルを指定する。
+
+```powershell
+$followArgs = @('-m', 'agent_controller.cli', 'advance-pr', '--follow',
+    '--repo', 'OWNER/REPO', '--pr', '123', '--expected-head', 'FULL_SHA',
+    '--policy', 'policy.local.json', '--allowed-paths', 'agent_controller/*', 'tests/*', 'docs/*',
+    '--max-polls', '60', '--max-elapsed-seconds', '3600', '--result-file', 'follow-123.json')
+Start-Process -FilePath (Get-Command python).Source -WorkingDirectory (Get-Location).Path -ArgumentList $followArgs -WindowStyle Hidden -RedirectStandardOutput 'follow-123.stdout.json' -RedirectStandardError 'follow-123.stderr.log'
+```
+
+Unix系では同じ引数のPythonコマンドを `nohup` で起動し、標準入力を `/dev/null`、標準出力・標準エラーをローカルファイルへリダイレクトしてバックグラウンドに置く。エージェントの終了時に子プロセス一式を破棄する環境では、その環境外の既存ホストの起動経路を使う。起動はプロセスと起動ログで確認し、停止理由を読むときは結果JSONの `started_at` と `initial_head_sha` を照合する。

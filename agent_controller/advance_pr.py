@@ -1,25 +1,54 @@
 """On-demand Draft advancement; existing primitives own all provider mutations."""
+import copy
 from datetime import datetime, timezone
+import json
+import math
 import re
+import time
+from typing import Mapping
 
+from .capacity_collect import (
+    CODEX_SHUTDOWN_TIMEOUT_SECONDS,
+    DEFAULT_CODEX_TIMEOUT_SECONDS,
+    read_codex_rate_limits_result,
+)
+from .codex_capacity import parse_codex_rate_limits_capacity
 from .executor import load_policy
 from .inspector import inspect_pr, get_pr_details
 from .provider_capacity import (
     ProviderAvailability, CapacityObservationSource, ProviderCapacityObservation,
-    ProviderCandidate, recommend_provider,
+    ProviderCandidate, _parse_aware_iso8601, recommend_provider,
 )
+from .reconciler import ReconcilerLock, pr_lock_path
 from .remediation_request import (
     _validate_safe_pr_snapshot, plan_codex_remediation_request,
     execute_codex_remediation_request, remediation_findings_sha256,
     standalone_codex_blockers,
 )
-from .review_request import _safe_scope_status, plan_codex_review_request, execute_codex_review_request
+from .review_request import _base_target, _safe_scope_status, plan_codex_review_request, execute_codex_review_request
 from .review_evidence import canonical_review_from_mapping
 
 
 _REMEDIATION = re.compile(
     r"<!-- agent-controller:codex-remediation-request source_head=([0-9a-f]{40}) -->"
 )
+
+_CAPACITY_FAILURE_REASONS = frozenset({
+    "PAID_USAGE_NOT_AUTHORIZED",
+    "ORDINARY_USAGE_NOT_ALLOWED",
+    "CAPACITY_COLLECTION_FAILED",
+    "CAPACITY_POOL_AMBIGUOUS",
+    "CAPACITY_POOL_MISSING",
+    "CAPACITY_EXHAUSTED",
+    "PROVIDER_UNAVAILABLE",
+    "CAPACITY_REOBSERVATION_REQUIRED",
+    "INSUFFICIENT_CAPABILITY",
+    "PRESERVE_SCARCE_REVIEW_PROVIDER",
+})
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
 
 def _requests(comments, authors):
@@ -32,14 +61,88 @@ def _requests(comments, authors):
     }
 
 
-def _capacity(config, target):
-    """Reuse capacity policy, adding the dispatch requirement of known capacity."""
-    data = config.get("capacity", {})
-    if not isinstance(data, dict):
-        return "CAPACITY_REOBSERVATION_REQUIRED"
+def _evaluate_observations(
+    config,
+    observations,
+    target,
+    *,
+    observed_monotonic=None,
+    require_reset_at=False,
+):
+    """Evaluate all relevant Codex capacity observations via provider_capacity."""
     # Absence of a price observation must not silently authorize paid routing.
     if config.get("additional_paid_usage_required") is not False:
         return "PAID_USAGE_NOT_AUTHORIZED"
+    if not observations:
+        return "CAPACITY_REOBSERVATION_REQUIRED"
+    if observed_monotonic is not None and (time.monotonic() - observed_monotonic) >= 300:
+        return "CAPACITY_REOBSERVATION_REQUIRED"
+    try:
+        decision_at = _utc_now_iso()
+        decision_dt = _parse_aware_iso8601("decision_at", decision_at)
+        for observation in observations:
+            observed_dt = _parse_aware_iso8601("observed_at", observation.observed_at)
+            if decision_dt < observed_dt:
+                return "CAPACITY_REOBSERVATION_REQUIRED"
+            if require_reset_at and observation.reset_at is None:
+                return "CAPACITY_REOBSERVATION_REQUIRED"
+            recommendation = recommend_provider(
+                controller_task_id=target, workstream_id=target, operation_id=target,
+                operation_version="1", decision_at=decision_at,
+                candidates=[ProviderCandidate("codex", True)],
+                capacity_observations=[observation], max_observation_validity_seconds=300,
+            )
+            if recommendation.deferred:
+                return recommendation.deferred[0].reason.value
+            if (observation.provider != "codex"
+                    or observation.source == CapacityObservationSource.UNKNOWN
+                    or observation.availability not in {
+                        ProviderAvailability.AVAILABLE, ProviderAvailability.DEGRADED}):
+                return "CAPACITY_REOBSERVATION_REQUIRED"
+    except (KeyError, ValueError, TypeError):
+        return "CAPACITY_REOBSERVATION_REQUIRED"
+    return None
+
+
+def _make_capacity_gate(
+    expected_policy,
+    observations,
+    target,
+    *,
+    observed_monotonic=None,
+    require_reset_at=False,
+):
+    policy_snapshot = copy.deepcopy(expected_policy)
+
+    def gate(current_policy=None):
+        active_policy = policy_snapshot if current_policy is None else current_policy
+        if not isinstance(active_policy, Mapping):
+            return "POLICY_CHANGED"
+        active_config = active_policy.get("advance_pr", {})
+        if not isinstance(active_config, Mapping):
+            return "POLICY_CHANGED"
+        if active_config.get("additional_paid_usage_required") is not False:
+            return "PAID_USAGE_NOT_AUTHORIZED"
+        if dict(active_policy) != policy_snapshot:
+            return "POLICY_CHANGED"
+        return _evaluate_observations(
+            active_config,
+            observations,
+            target,
+            observed_monotonic=observed_monotonic,
+            require_reset_at=require_reset_at,
+        )
+
+    return gate
+
+
+def _manual_capacity_gate(policy, config, target):
+    """Reuse capacity policy from local config without modifying it."""
+    if config.get("additional_paid_usage_required") is not False:
+        return "PAID_USAGE_NOT_AUTHORIZED", None
+    data = config.get("capacity", {})
+    if not isinstance(data, dict):
+        return "CAPACITY_REOBSERVATION_REQUIRED", None
     try:
         observation = ProviderCapacityObservation(
             controller_task_id=target, workstream_id=target, operation_id=target,
@@ -49,21 +152,96 @@ def _capacity(config, target):
             source=CapacityObservationSource(data["source"]),
             reset_at=data.get("reset_at"),
         )
-        recommendation = recommend_provider(
-            controller_task_id=target, workstream_id=target, operation_id=target,
-            operation_version="1", decision_at=datetime.now(timezone.utc).isoformat(),
-            candidates=[ProviderCandidate("codex", True)],
-            capacity_observations=[observation], max_observation_validity_seconds=300,
-        )
-        if recommendation.deferred:
-            return recommendation.deferred[0].reason.value
-        if (observation.source == CapacityObservationSource.UNKNOWN
-                or observation.availability not in {
-                    ProviderAvailability.AVAILABLE, ProviderAvailability.DEGRADED}):
-            return "CAPACITY_REOBSERVATION_REQUIRED"
     except (KeyError, ValueError, TypeError):
-        return "CAPACITY_REOBSERVATION_REQUIRED"
-    return None
+        return "CAPACITY_REOBSERVATION_REQUIRED", None
+
+    gate = _make_capacity_gate(
+        policy,
+        (observation,),
+        target,
+        require_reset_at=False,
+    )
+    return gate(), gate
+
+
+def _live_capacity_gate(policy, config, target, *, codex_command, codex_timeout):
+    """Collect and validate live Codex 5-hour and weekly pools without fallback."""
+    if config.get("additional_paid_usage_required") is not False:
+        return "PAID_USAGE_NOT_AUTHORIZED", None
+    if (
+        not isinstance(codex_command, str)
+        or not codex_command.strip()
+        or isinstance(codex_timeout, bool)
+        or not isinstance(codex_timeout, (int, float))
+        or not math.isfinite(float(codex_timeout))
+        or float(codex_timeout) <= 0
+    ):
+        return "CAPACITY_COLLECTION_FAILED", None
+
+    observed_at = _utc_now_iso()
+    observed_monotonic = time.monotonic()
+    try:
+        payload = read_codex_rate_limits_result(codex_command, float(codex_timeout))
+        pools = parse_codex_rate_limits_capacity(
+            payload,
+            controller_task_id=target,
+            workstream_id=target,
+            operation_id=target,
+            operation_version="1",
+            observed_at=observed_at,
+        )
+    except Exception:
+        return "CAPACITY_COLLECTION_FAILED", None
+
+    try:
+        root = json.loads(payload)
+    except Exception:
+        return "CAPACITY_COLLECTION_FAILED", None
+    if not isinstance(root, dict):
+        return "CAPACITY_COLLECTION_FAILED", None
+
+    if "ordinaryUsageAllowed" in root:
+        ordinary_allowed = root["ordinaryUsageAllowed"]
+        if ordinary_allowed is False:
+            return "ORDINARY_USAGE_NOT_ALLOWED", None
+        if ordinary_allowed is None:
+            return "CAPACITY_REOBSERVATION_REQUIRED", None
+        if not isinstance(ordinary_allowed, bool):
+            return "CAPACITY_COLLECTION_FAILED", None
+
+    by_limit_id = root.get("rateLimitsByLimitId")
+    if isinstance(by_limit_id, dict) and by_limit_id and set(by_limit_id) != {"codex"}:
+        return "CAPACITY_POOL_AMBIGUOUS", None
+    single = root.get("rateLimits")
+    if not by_limit_id and isinstance(single, dict) and single.get("limitId") not in (None, "codex"):
+        return "CAPACITY_POOL_AMBIGUOUS", None
+
+    if any(item.observation.provider != "codex" for item in pools):
+        return "CAPACITY_POOL_AMBIGUOUS", None
+    five_hour = [item.observation for item in pools if item.capacity_pool == "codex-five-hour"]
+    weekly = [item.observation for item in pools if item.capacity_pool == "codex-weekly"]
+    unexpected = [
+        item.capacity_pool
+        for item in pools
+        if item.capacity_pool not in {"codex-five-hour", "codex-weekly"}
+    ]
+    if unexpected or len(five_hour) > 1 or len(weekly) > 1:
+        return "CAPACITY_POOL_AMBIGUOUS", None
+    if len(five_hour) != 1 or len(weekly) != 1:
+        return "CAPACITY_POOL_MISSING", None
+
+    observations = (five_hour[0], weekly[0])
+    if any(obs.reset_at is None for obs in observations):
+        return "CAPACITY_REOBSERVATION_REQUIRED", None
+
+    gate = _make_capacity_gate(
+        policy,
+        observations,
+        target,
+        observed_monotonic=observed_monotonic,
+        require_reset_at=True,
+    )
+    return gate(), gate
 
 
 def _finding_gate(inspection, head, requests):
@@ -102,19 +280,69 @@ def _finding_gate(inspection, head, requests):
 
 
 def advance_pr_once(*, owner, repo, pr_number, policy_path=None, scope_policy=None,
-                    apply=False, task_observation=None):
-    """Fresh inspect, then at most one existing review/remediation request.
+                    apply=False, task_observation=None, live_capacity=False,
+                    codex_command="codex", codex_timeout=DEFAULT_CODEX_TIMEOUT_SECONDS):
+    """Run one step, taking the shared per-PR lock for any apply."""
+    kwargs = dict(owner=owner, repo=repo, pr_number=pr_number, policy_path=policy_path,
+                  scope_policy=scope_policy, apply=apply, task_observation=task_observation,
+                  live_capacity=live_capacity, codex_command=codex_command, codex_timeout=codex_timeout)
+    if not apply:
+        return _advance_pr_step(**kwargs)
+    lock = ReconcilerLock(pr_lock_path(owner, repo, pr_number))
+    if not lock.acquire():
+        return _advance_conflict(owner, repo, pr_number, lock.lock_file)
+    try:
+        return _advance_pr_step(**kwargs)
+    finally:
+        lock.release()
 
-    Task observations are operator-reported Cloud UI facts, used only to stop;
-    they never establish publication, readiness, or permission to retry.
-    """
+
+def _advance_target(owner, repo, pr_number):
     full_repo = f"{owner}/{repo}"
-    result = {"repo": full_repo, "pr": pr_number,
-              "pr_url": f"https://github.com/{full_repo}/pull/{pr_number}",
-              "head_sha": None, "actions_ci_status": None, "review_verdict": None}
+    return {"repo": full_repo, "pr": pr_number,
+            "pr_url": f"https://github.com/{full_repo}/pull/{pr_number}",
+            "head_sha": None, "actions_ci_status": None, "review_verdict": None}
+
+
+def _advance_conflict(owner, repo, pr_number, lock_path):
+    return dict(_advance_target(owner, repo, pr_number), state="STOP_CONFLICT",
+                reason="CONCURRENT_PR_ADVANCE", lock_path=lock_path,
+                next_action="Read the other process's result before retrying.")
+
+
+def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply,
+                     task_observation, live_capacity, codex_command, codex_timeout,
+                     expected_head=None, review_requested=False, step_deadline=None, report_head=None):
+    """Run under the caller's lock for apply; follow binds the head before any write."""
+    result = _advance_target(owner, repo, pr_number)
+    full_repo = result["repo"]
 
     def finish(state, reason, action):
         return dict(result, state=state, reason=reason, next_action=action)
+
+    def late_stop(reason, evidence):
+        """Keep the single-shot outcome contract, with more specific follow stops."""
+        if step_deadline is None or not isinstance(reason, str):
+            return None
+        reason = reason.removeprefix("POSTCONDITION_")
+        if reason in {"PR_CLOSED_OR_MERGED", "PR_STATE_NOT_OPEN", "PR_NOT_DRAFT"}:
+            return finish("STOP_TARGET", reason, "Check that the PR is still open and Draft.")
+        if reason == "STALE_BASE_TARGET":
+            return finish("STOP_SCOPE", reason, "Recheck the changed-file scope against the current base.")
+        if reason == "EXACT_HEAD_CI_NOT_PASS":
+            result["actions_ci_status"] = evidence.get("actions_ci_status")
+            if result["actions_ci_status"] in {"PENDING", "MISSING"}:
+                return finish("WAIT_CI", reason, "Wait for this head's CI.")
+            return finish("STOP_CI", reason, "Inspect this head's CI failure/unavailable evidence.")
+        if reason in {"REVIEW_EVIDENCE_UNAVAILABLE", "REVIEW_EVIDENCE_MALFORMED"}:
+            return finish("STOP_REVIEW_EVIDENCE", reason, "Wait for readable canonical review evidence.")
+        if reason in {"EVIDENCE_FETCH_FAILED", "PRE_MUTATION_TARGET_READ_FAILED", "FINAL_TARGET_READ_FAILED",
+                      "TARGET_READ_FAILED", "VERIFICATION_FETCH_FAILED"}:
+            return finish("STOP_EVIDENCE", reason, "Check the PR and any request before resuming.")
+        return None
+
+    if not isinstance(live_capacity, bool):
+        return finish("STOP_POLICY", "MALFORMED_POLICY", "Pass a boolean live_capacity option.")
 
     scope_policy = scope_policy or {}
     policy = load_policy(policy_path) or {}
@@ -129,11 +357,26 @@ def advance_pr_once(*, owner, repo, pr_number, policy_path=None, scope_policy=No
         result["head_sha"] = head
         if not isinstance(head, str) or not re.fullmatch(r"[0-9a-f]{40}", head):
             raise ValueError("HEAD_SHA_MALFORMED")
+        if step_deadline is not None:
+            result["initial_head_sha"] = expected_head or head
+        if report_head is not None:
+            report_head(head)
+        if expected_head is not None and head != expected_head:
+            return finish("STOP_HEAD_CHANGED", "STALE_HEAD_SHA", "Inspect the new HEAD before starting another follow.")
+        after_head = inspection.get("head_after_collection")
+        if step_deadline is not None and isinstance(after_head, str) and after_head != head:
+            result["head_sha"] = after_head
+            return finish("STOP_HEAD_CHANGED", "STALE_HEAD_SHA", "Inspect the new HEAD before starting another follow.")
         pr = get_pr_details(owner, repo, pr_number)
         error = _validate_safe_pr_snapshot(pr, head, full_repo)
         if error:
+            if error == "STALE_HEAD_SHA":
+                result["head_sha"] = pr["head"]["sha"]
             return finish("STOP_HEAD_CHANGED" if error == "STALE_HEAD_SHA" else "STOP_TARGET",
                           error, "Rerun advance-pr against the current open Draft PR.")
+        scope_base = (inspection.get("base_branch"), inspection.get("base_sha"))
+        if step_deadline is not None and (not all(scope_base) or _base_target(pr) != scope_base):
+            return late_stop("STALE_BASE_TARGET", inspection)
     except Exception:
         return finish("STOP_EVIDENCE", "EVIDENCE_FETCH_FAILED", "Rerun advance-pr after GitHub evidence is readable.")
 
@@ -193,6 +436,9 @@ def advance_pr_once(*, owner, repo, pr_number, policy_path=None, scope_policy=No
         planner, executor = plan_codex_remediation_request, execute_codex_remediation_request
         state, key = "REMEDIATE_SCOPED", "source_head_sha"
     elif canonical.verdict == "ABSENT":
+        if review_requested:
+            return finish("WAIT_CURRENT_HEAD_REVIEW", "REVIEW_ALREADY_REQUESTED_FOR_HEAD",
+                          "Wait for current-head review evidence.")
         planner, executor = plan_codex_review_request, execute_codex_review_request
         state, key = "REQUEST_REVIEW", "head_sha"
     else:
@@ -200,35 +446,109 @@ def advance_pr_once(*, owner, repo, pr_number, policy_path=None, scope_policy=No
 
     plan = planner(owner=owner, repo=repo, pr_number=pr_number, policy_path=policy_path,
                    scope_policy=scope_policy)
-    if plan.get(key) is not None and plan.get(key) != head:
+    planned_head = plan.get("head_after_collection") or plan.get(key)
+    if planned_head is not None and planned_head != head:
+        result["head_sha"] = planned_head
         return finish("STOP_HEAD_CHANGED", "STALE_HEAD_SHA", "Rerun advance-pr; prior-head CI/review is invalid.")
     if plan.get("decision") == "NOOP":
         return finish("WAIT_CURRENT_HEAD_REVIEW" if state == "REQUEST_REVIEW" else "STOP_TASK_OBSERVATION_REQUIRED",
                       plan.get("reason"), "Rerun advance-pr to observe the pending operation.")
     if plan.get("decision") != "EXECUTABLE":
-        return finish("STOP_PROVIDER", plan.get("reason"), "Resolve the existing request primitive's refusal.")
-    reason = _capacity(config, f"{full_repo}#{pr_number}")
+        return late_stop(plan.get("reason"), plan) or finish(
+            "STOP_PROVIDER", plan.get("reason"), "Resolve the existing request primitive's refusal.")
+    if step_deadline is not None and (plan.get("base_ref"), plan.get("base_sha")) != scope_base:
+        return late_stop("STALE_BASE_TARGET", plan)
+    # A policy edit during the fresh planner must not reuse stale policy
+    # authorization or skip paid-usage checks before live observation.
+    if apply and load_policy(policy_path) != policy:
+        return finish("STOP_POLICY", "POLICY_CHANGED", "Rerun advance-pr with the current policy.")
+    capacity_action = (
+        "Verify local Codex capacity and advance_pr paid-usage policy, then rerun advance-pr; no manual or paid fallback."
+        if live_capacity
+        else "Observe Codex capacity/cost and update advance_pr policy; no paid fallback."
+    )
+    target = f"{full_repo}#{pr_number}"
+    if live_capacity:
+        if step_deadline is not None:
+            # Leave both shutdown waits and time for process launch and step exit
+            # before the parent can kill this worker.
+            exchange_budget = step_deadline - time.monotonic() - CODEX_SHUTDOWN_TIMEOUT_SECONDS - 1
+            if exchange_budget <= 0:
+                return finish("STOP_WAIT_LIMIT", "STEP_TIMEOUT", "Check the PR before another follow.")
+            codex_timeout = min(codex_timeout, exchange_budget)
+        reason, capacity_gate = _live_capacity_gate(
+            policy,
+            config,
+            target,
+            codex_command=codex_command,
+            codex_timeout=codex_timeout,
+        )
+    else:
+        reason, capacity_gate = _manual_capacity_gate(policy, config, target)
     if reason:
-        return finish("WAIT_CAPACITY", reason, "Observe Codex capacity/cost and update advance_pr policy; no paid fallback.")
+        return finish("WAIT_CAPACITY", reason, capacity_action)
     if not apply:
         return finish(state, "DRY_RUN", "Rerun the same advance-pr command with --apply.")
-    # A policy edit during the fresh planner must not reuse our old capacity or
-    # scope confirmation. The executor retains its own pre-effect checks too.
-    if load_policy(policy_path) != policy:
+    # A policy edit during capacity observation must not reuse our old capacity
+    # or scope confirmation. The executor retains its own pre-effect checks too.
+    current_policy = load_policy(policy_path)
+    if current_policy != policy:
         return finish("STOP_POLICY", "POLICY_CHANGED", "Rerun advance-pr with the current policy.")
-    extra = {"expected_findings_sha256": result["finding_set_sha256"]} if state == "REMEDIATE_SCOPED" else {}
+    reason = capacity_gate(current_policy)
+    if reason:
+        return finish("WAIT_CAPACITY", reason, capacity_action)
+
+    def final_gate(final_policy):
+        if step_deadline is not None and time.monotonic() >= step_deadline:
+            return "FOLLOW_STEP_DEADLINE"
+        return capacity_gate(final_policy)
+
+    extra = {}
+    if state == "REMEDIATE_SCOPED":
+        extra["expected_findings_sha256"] = result["finding_set_sha256"]
+    if step_deadline is not None:
+        extra["recheck_follow_evidence"] = True
     execution = executor(plan=plan, owner=owner, repo=repo, pr_number=pr_number,
-                         policy_path=policy_path, apply=True, **extra)
+                         policy_path=policy_path, apply=True,
+                         pre_mutation_check=final_gate, **extra)
     result["execution"] = execution
     success = "PASS" if state == "REMEDIATE_SCOPED" else "SUCCESS"
     if execution.get("final_outcome") != success:
+        if step_deadline is not None:
+            observed_head = execution.get("observed_head_sha") or execution.get("execution_head_sha")
+            failure = execution.get("failure_reason")
+            if failure == "FOLLOW_STEP_DEADLINE":
+                return finish("STOP_WAIT_LIMIT", "STEP_TIMEOUT", "Check the PR before another follow.")
+            if failure in {"STALE_HEAD_SHA", "POSTCONDITION_STALE_HEAD_SHA"}:
+                result["head_sha"] = observed_head if observed_head != head else None
+                return finish("STOP_HEAD_CHANGED", "STALE_HEAD_SHA",
+                              "Inspect the new HEAD and any posted request before another follow.")
+            stopped = late_stop(failure, execution)
+            if stopped is not None:
+                return stopped
+            if execution.get("final_outcome") == "NOOP":
+                if failure in {"REVIEW_ALREADY_REQUESTED_FOR_HEAD", "CODEX_REVIEW_ALREADY_PRESENT_ON_HEAD"}:
+                    return finish("WAIT_CURRENT_HEAD_REVIEW", failure, "Wait for current-head review evidence.")
+                if failure == "REMEDIATION_ALREADY_REQUESTED_FOR_SOURCE_HEAD":
+                    return finish("STOP_TASK_OBSERVATION_REQUIRED", failure, "Check View Task → Update branch.")
+        if not execution.get("mutation_attempted"):
+            failure = execution.get("failure_reason")
+            if failure in _CAPACITY_FAILURE_REASONS:
+                return finish("WAIT_CAPACITY", failure, capacity_action)
+            if failure in {"POLICY_CHANGED", "POLICY_CHANGED_BEFORE_MUTATION"}:
+                return finish("STOP_POLICY", "POLICY_CHANGED", "Rerun advance-pr with the current policy.")
         return finish("STOP_PROVIDER", execution.get("failure_reason"), "Inspect the request result before retrying.")
     # Publication may race provider execution; never carry evidence across heads.
     try:
         fresh = get_pr_details(owner, repo, pr_number)
     except Exception:
         return finish("STOP_EVIDENCE", "POST_REQUEST_READ_FAILED", "Rerun advance-pr to verify the request; do not post a duplicate.")
-    if _validate_safe_pr_snapshot(fresh, head, full_repo):
+    fresh_error = _validate_safe_pr_snapshot(fresh, head, full_repo)
+    if fresh_error:
+        if fresh_error == "STALE_HEAD_SHA":
+            result["head_sha"] = fresh["head"]["sha"]
+        if step_deadline is not None and fresh_error != "STALE_HEAD_SHA":
+            return finish("STOP_TARGET", fresh_error, "Check the target and the request that was already posted.")
         return finish("STOP_HEAD_CHANGED", "TARGET_CHANGED_AFTER_REQUEST", "Rerun advance-pr for fresh-head CI and review.")
     return finish("WAIT_REMEDIATION" if state == "REMEDIATE_SCOPED" else "WAIT_CURRENT_HEAD_REVIEW",
                   "REQUEST_POSTED", "Rerun advance-pr after the requested operation completes.")
