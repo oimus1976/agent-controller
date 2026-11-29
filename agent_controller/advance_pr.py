@@ -7,7 +7,11 @@ import re
 import time
 from typing import Mapping
 
-from .capacity_collect import DEFAULT_CODEX_TIMEOUT_SECONDS, read_codex_rate_limits_result
+from .capacity_collect import (
+    CODEX_SHUTDOWN_TIMEOUT_SECONDS,
+    DEFAULT_CODEX_TIMEOUT_SECONDS,
+    read_codex_rate_limits_result,
+)
 from .codex_capacity import parse_codex_rate_limits_capacity
 from .executor import load_policy
 from .inspector import inspect_pr, get_pr_details
@@ -466,11 +470,12 @@ def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply
     target = f"{full_repo}#{pr_number}"
     if live_capacity:
         if step_deadline is not None:
-            remaining = step_deadline - time.monotonic()
-            if remaining <= 0:
+            # Leave both shutdown waits and time for process launch and step exit
+            # before the parent can kill this worker.
+            exchange_budget = step_deadline - time.monotonic() - CODEX_SHUTDOWN_TIMEOUT_SECONDS - 1
+            if exchange_budget <= 0:
                 return finish("STOP_WAIT_LIMIT", "STEP_TIMEOUT", "Check the PR before another follow.")
-            # Reserve time for shutdown, even in a follow with a short deadline.
-            codex_timeout = min(codex_timeout, max(remaining - 10, remaining / 2))
+            codex_timeout = min(codex_timeout, exchange_budget)
         reason, capacity_gate = _live_capacity_gate(
             policy,
             config,

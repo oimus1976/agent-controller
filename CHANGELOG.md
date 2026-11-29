@@ -19,6 +19,7 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 - `advance-pr --follow` はexact HEADでCI・レビュー完了を有界に待ち、既存の操作許可と容量判定を通った要求だけを送る。修正要求後は #200 の人間による確認へ渡す。Readyとmergeは人間が行う。
 - follow、単発apply、reconcileでPR単位のローカルロックを共有する。競合した起動は実行中の結果ファイルを保全する。停止結果は原子的に保存し、任意の通知は保存後に一度だけ有界で実行する。起動・再読手順は [runbook](docs/operations/advance-pr.md) に記載。
+- PR #341のレビュー対応として、follow中のCodex容量観測には既存の子プロセス終了処理に必要な時間を確保する。残り時間が足りない場合は観測を起動せず、時間切れで停止する。
 
 ## 2026-11-25 — 6段階ロードマップ採用（Issue #336）と `advance-pr` の live Codex 容量接続（Issue #335, Draft / unmerged）
 

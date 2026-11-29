@@ -142,6 +142,10 @@ def _await_response(
         return message["result"]
 
 
+_SHUTDOWN_WAIT_SECONDS = 5
+CODEX_SHUTDOWN_TIMEOUT_SECONDS = 2 * _SHUTDOWN_WAIT_SECONDS
+
+
 def _shutdown_process(process: subprocess.Popen) -> None:
     try:
         if process.stdin is not None:
@@ -151,10 +155,10 @@ def _shutdown_process(process: subprocess.Popen) -> None:
     if process.poll() is None:
         process.terminate()
         try:
-            process.wait(timeout=5)
+            process.wait(timeout=_SHUTDOWN_WAIT_SECONDS)
         except subprocess.TimeoutExpired:
             process.kill()
-            process.wait(timeout=5)
+            process.wait(timeout=_SHUTDOWN_WAIT_SECONDS)
 
 
 def _app_server_argv(command: str) -> list[str]:

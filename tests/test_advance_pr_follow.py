@@ -1,6 +1,7 @@
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import sys
 import tempfile
@@ -457,9 +458,17 @@ class FollowProcessTests(unittest.TestCase):
             "from tests.test_advance_pr import HEAD, inspection, pr_snapshot\n"
             "advance_pr.inspect_pr = lambda *a, **k: inspection('CLEAN')\n"
             "def snapshot(*a, **k):\n"
-            "    time.sleep(float(os.environ['FOLLOW_TEST_DELAY']))\n"
+            "    time.sleep(float(os.environ.get('FOLLOW_TEST_DELAY', '0')))\n"
             "    return pr_snapshot()\n"
-            "advance_pr.get_pr_details = snapshot\n",
+            "advance_pr.get_pr_details = snapshot\n"
+            "if 'FOLLOW_TEST_CAPACITY_PID' in os.environ:\n"
+            "    advance_pr.inspect_pr = lambda *a, **k: inspection()\n"
+            "    advance_pr.plan_codex_review_request = lambda **k: dict(\n"
+            "        decision='EXECUTABLE', head_sha=HEAD, base_ref='main', base_sha='c' * 40)\n"
+            "    if os.name == 'nt':\n"
+            "        # Windows terminate is unconditional. Exercise the same kill fallback as on POSIX.\n"
+            "        import subprocess\n"
+            "        subprocess.Popen.terminate = lambda self: None\n",
             encoding="utf-8",
         )
         self.env = dict(os.environ, PYTHONPATH=os.pathsep.join([str(self.directory), os.getcwd()]),
@@ -476,6 +485,79 @@ class FollowProcessTests(unittest.TestCase):
         self.assertEqual(result["observation_count"], 1)
         self.assertEqual(result["initial_head_sha"], HEAD)
         self.assertEqual(json.loads(result_path.read_text()), result)
+
+    @staticmethod
+    def _process_running(pid):
+        if os.name == "nt":
+            import _winapi
+
+            try:
+                handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+            except OSError as exc:
+                if exc.winerror == 87:  # ERROR_INVALID_PARAMETER: PID no longer exists.
+                    return False
+                raise
+            try:
+                return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+            finally:
+                _winapi.CloseHandle(handle)
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    def test_capacity_timeout_cleans_up_before_releasing_pr_lock(self):
+        policy = self.directory / "policy.json"
+        policy.write_text(json.dumps({"advance_pr": {"additional_paid_usage_required": False}}))
+        script = self.directory / "capacity.py"
+        script.write_text(
+            "import os, signal, sys, time\n"
+            "from pathlib import Path\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "sys.stdin.readline()\n"
+            "Path(os.environ['FOLLOW_TEST_CAPACITY_PID']).write_text(str(os.getpid()))\n"
+            "time.sleep(30)\n",
+            encoding="utf-8",
+        )
+        release = ReconcilerLock.release
+        for budget, launched, status in (
+            (2, False, ("STOP_WAIT_LIMIT", "STEP_TIMEOUT")),
+            (15, True, ("WAIT_CAPACITY", "CAPACITY_COLLECTION_FAILED")),
+        ):
+            with self.subTest(budget=budget):
+                pid_file = self.directory / f"capacity-{budget}.pid"
+                result_path = self.directory / f"capacity-{budget}.json"
+                release_checks = []
+
+                def release_lock(lock):
+                    pid = int(pid_file.read_text()) if pid_file.exists() else None
+                    release_checks.append((
+                        Path(lock.lock_file).exists(), pid is not None,
+                        pid is not None and self._process_running(pid),
+                    ))
+                    release(lock)
+
+                env = self.env | {"FOLLOW_TEST_CAPACITY_PID": str(pid_file)}
+                try:
+                    with patch.dict(os.environ, env), patch.object(ReconcilerLock, "release", release_lock):
+                        started = time.monotonic()
+                        result = follow_pr(
+                            owner="oimus1976", repo="agent-controller", pr_number=215,
+                            policy_path=str(policy), scope_policy={"allowed_paths": ["agent_controller/*"]},
+                            live_capacity=True, codex_command=str(script), codex_timeout=2,
+                            max_elapsed_seconds=budget, result_file=result_path,
+                        )
+                    self.assertEqual(release_checks, [(True, launched, False)])
+                    self.assertEqual((result["state"], result["reason"]), status)
+                    self.assertEqual(json.loads(result_path.read_text()), result)
+                    self.assertLess(time.monotonic() - started, budget + 2)
+                    self.assertFalse(list(self.directory.glob("agent_controller_pr_*.lock")))
+                finally:
+                    if pid_file.exists():
+                        pid = int(pid_file.read_text())
+                        if self._process_running(pid):
+                            os.kill(pid, signal.SIGTERM if os.name == "nt" else signal.SIGKILL)
 
     def test_detached_follow_finishes_after_its_launcher_exits(self):
         result_path = self.directory / "detached.json"
