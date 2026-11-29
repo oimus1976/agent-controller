@@ -410,10 +410,11 @@ def auth_ok(config: Config, run: Runner) -> tuple[bool, str]:
         return False, "auth_unknown"
     if result.returncode != 0:
         return False, "auth_not_logged_in"
-    combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+    raw_streams = f"{result.stdout or ''}\n{result.stderr or ''}"
+    combined = raw_streams.lower()
     if "api key" in combined:
         return False, "auth_method_not_allowed"
-    lines = [line.strip() for line in (result.stdout or "").splitlines() if line.strip()]
+    lines = [line.strip() for line in raw_streams.splitlines() if line.strip()]
     if "not logged in" in combined or not lines:
         return False, "auth_not_logged_in"
     if lines != ["Logged in using ChatGPT"]:
@@ -619,12 +620,16 @@ def run_once(
     if not ok:
         return {"outcome": "blocked", "reason": reason, "issue": number}
 
+    consume_now = clock()
+    if not config.armed_at <= consume_now <= config.expires_at:
+        return {"outcome": "outside_window"}
+
     output_file = config.state_dir / "codex-last-message.txt"
     if not live:
         return {"outcome": "would_launch", "issue": number, "argv": codex_argv(config, output_file)[1:]}
 
     created = _utc(issue["created_at"])
-    if not _consume(config.state_dir, {"issue": number, "consumed_at": _iso(now)}):
+    if not _consume(config.state_dir, {"issue": number, "consumed_at": _iso(consume_now)}):
         return {"outcome": "already_consumed"}
 
     output_file.unlink(missing_ok=True)
@@ -652,7 +657,7 @@ def run_once(
     record = {
         "issue": number,
         "created_at": _iso(created),
-        "consumed_at": _iso(now),
+        "consumed_at": _iso(consume_now),
         "cli_started_at": _iso(started),
         "cli_finished_at": _iso(finished),
         "detection_latency_seconds": round((started - created).total_seconds(), 1),

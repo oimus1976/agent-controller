@@ -15,11 +15,11 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 ---
 
-## 2026-11-29 — Issue受付からローカルCodex CLIを1回だけ起動する準備（Issue #338、PR #339、Draft / unmerged）
+## 2026-11-30 — Issue受付からローカルCodex CLIを1回だけ起動する準備（Issue #338、PR #339、Draft / unmerged）
 
 - 2026-11-27 本人方針決定（`#338`）と PR #339 独立 L2 レビュー指摘に基づき、実証対象を既存 ChatGPT 定額認証済み Codex CLI（`codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`）へ切り替え、不要な Claude 固有コード・設定前提を除去した。
-- 受付対象リポジトリの `private == true` 事前検証（Issue 取得前）、`codex login status` の終了コード 0 かつ `Logged in using ChatGPT` 検証、既存 `capacity_collect` / `codex_capacity` / `provider_capacity` を再利用した 5時間枠・週間枠両枠・`resetsAt`・300秒鮮度・`ordinaryUsageAllowed`・枯渇・追加課金禁止の fail-closed 検証、candidate 0件時も有効な `--preflight` / dry-run 事前確認、`/` 区切り Windows パス・UNC・`sk-` 系を含む伏せ字、`config` 不正時の `--log-file` 記録を追加した。
-- 受付先非公開 repo（`oimus1976/agent-dispatch-inbox`）作成・タスク登録・1回実証・停止は未実施であり、具体値確定と1回の本人一括承認待ちである。あわせて既マージ済み `#340`（PR #341）および `#335`（PR #337）の古い Draft 表記を実態（コード統合マージ済み・実利用効果計測は各 Issue で継続中）に整合させた。
+- 受付対象リポジトリの `private == true` 事前検証（Issue 取得前）、`codex login status` の終了コード 0 かつ `Logged in using ChatGPT` 検証（`stdout` / `stderr` 両ストリーム対応、非0終了コード・API key 拒否を維持）、既存 `capacity_collect` / `codex_capacity` / `provider_capacity` を再利用した 5時間枠・週間枠両枠・`resetsAt`・300秒鮮度・`ordinaryUsageAllowed`・枯渇・追加課金禁止の fail-closed 検証、スロット消費直前の時刻再取得による `expires_at` 再検証、candidate 0件時も有効な `--preflight` / dry-run 事前確認、`/` 区切り Windows パス・UNC・`sk-` 系を含む伏せ字、`config` 不正時の `--log-file` 記録を追加した。
+- 受付先非公開 repo（`oimus1976/agent-dispatch-inbox`）作成・タスク登録・1回実証・停止は未実施であり、具体値確定と1回の本人一括承認待ちである。あわせて既マージ済み `#340`（PR #341、実利用効果計測継続中）および `#335`（PR #337、AC-7 実利用実証完了によりクローズ）の表記を実態へ整合させた。
 
 ## 2026-11-29 — Draft PRの有界followと停止通知（Issue #340、PR #341 マージ済み、実利用効果計測中）
 
@@ -27,12 +27,12 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 - follow、単発apply、reconcileでPR単位のローカルロックを共有する。競合した起動は実行中の結果ファイルを保全する。停止結果は原子的に保存し、任意の通知は保存後に一度だけ有界で実行する。起動・再読手順は [runbook](docs/operations/advance-pr.md) に記載。
 - PR #341のレビュー対応として、follow中のCodex容量観測には既存の子プロセス終了処理に必要な時間を確保する。残り時間が足りない場合は観測を起動せず、時間切れで停止する。コード統合は 2026-11-29 に `main` へマージ済み（実利用効果の確認は Issue #340 で継続中）。
 
-## 2026-11-26 — 6段階ロードマップ採用（Issue #336）と `advance-pr` の live Codex 容量接続（Issue #335、PR #337 マージ済み、AC-7計測中）
+## 2026-11-26 — 6段階ロードマップ採用（Issue #336）と `advance-pr` の live Codex 容量接続（Issue #335、PR #337 マージ済み・AC-7完了）
 
 - **6段階開発ロードマップと評価指標の採用（[Issue #336](https://github.com/oimus1976/agent-controller/issues/336)）:** 2026-11-25 の本人指示により、実利用フェーズの6段階ロードマップを開発優先順位の正本として採用し、`PROJECT_STATUS.md` に反映（旧 [#55](https://github.com/oimus1976/agent-controller/issues/55) の優先順位表は履歴として保全）。評価基準として全体所要時間、実装・CI・レビュー/修正・**人間判断待ち時間**の内訳、人間介在回数、AIクレジット・CI費用を記録対象とした（未測定項目は未測定と明記し、新規監視基盤や常駐監視は追加しない）。ADR #90 の human-final 規則・ADR #199 の独立 exact-head レビュー・各 workstream Issue の仕様/権限境界は変更しない。
 - **`advance-pr` への live Codex 容量観測接続（[Issue #335](https://github.com/oimus1976/agent-controller/issues/335)、PR #337 マージ済み）:** `--codex-live-capacity`（および `--codex-command` / `--codex-timeout`）を明示 opt-in として追加。既存 `capacity_collect.read_codex_rate_limits_result`、`codex_capacity.parse_codex_rate_limits_capacity`、`provider_capacity.recommend_provider` を直接再利用し、ダッシュボード JSON 経由や policy ファイル書き換えを行わない。
 - **遅延収集と fail-closed:** 既存 planner が `EXECUTABLE` かつ `additional_paid_usage_required: false` と確認できたレビュー／修正要求に限り収集する。`ordinaryUsageAllowed` の明示拒否（`false` -> `ORDINARY_USAGE_NOT_ALLOWED`）や `null`、`codex` バケットの `codex-five-hour` と `codex-weekly` 両枠の枯渇・枠欠落・曖昧（複数バケットや未分類窓など）・取得失敗・`UNKNOWN`・期限切れ／`resetsAt` 欠落または到達では `WAIT_CAPACITY` で停止し、手動 `capacity` や追加課金への暗黙 fallback を行わない（L2 レビュー指摘対応）。
-- **独立観測・最終ゲート鮮度・既存境界の維持:** dry-run と `--apply` は独立して観測し、`execute_codex_review_request` / `execute_codex_remediation_request` の投稿直前ゲートでも executor 読込済み最新 policy との整合性（`additional_paid_usage_required: false` を含む）・300 秒鮮度・reset 未到達を再検証する。従来の手動 policy 方式（任意 `reset_at` および `--codex-bin` 互換を含む）・1回最大1要求・exact-head・指摘集合ハッシュ・重複防止・手順書（[advance-pr.md](docs/operations/advance-pr.md)）を維持。AC-7 の実利用効果（手動転記回数の削減）はコード統合（PR #337 マージ）と分離して Issue #335 で追跡中である。
+- **独立観測・最終ゲート鮮度・既存境界の維持:** dry-run と `--apply` は独立して観測し、`execute_codex_review_request` / `execute_codex_remediation_request` の投稿直前ゲートでも executor 読込済み最新 policy との整合性（`additional_paid_usage_required: false` を含む）・300 秒鮮度・reset 未到達を再検証する。従来の手動 policy 方式（任意 `reset_at` および `--codex-bin` 互換を含む）・1回最大1要求・exact-head・指摘集合ハッシュ・重複防止・手順書（[advance-pr.md](docs/operations/advance-pr.md)）を維持。AC-7（実利用での手動容量転記削減）は PR #339 実利用にて手動転記 0回を確認し、2026-11-30 に Issue #335 を `completed` でクローズした。
 
 ## 2026-11-18 — Windows AI Usage refresh preview (Issue #333, unmerged)
 

@@ -286,12 +286,28 @@ class DispatchPocTests(unittest.TestCase):
                 dict(auth_rc=1, auth_stdout="Logged in using ChatGPT"),
                 "auth_not_logged_in",
             ),
+            "auth_not_logged_in_nonzero_even_with_stderr_text": (
+                dict(auth_rc=1, auth_stdout="", auth_stderr="Logged in using ChatGPT\n"),
+                "auth_not_logged_in",
+            ),
             "auth_not_logged_in_empty": (
                 dict(auth_rc=0, auth_stdout=""),
                 "auth_not_logged_in",
             ),
+            "auth_not_logged_in_stderr": (
+                dict(auth_rc=0, auth_stdout="", auth_stderr="Not logged in\n"),
+                "auth_not_logged_in",
+            ),
             "auth_api_key": (
                 dict(auth_rc=0, auth_stdout="Logged in using an API key"),
+                "auth_method_not_allowed",
+            ),
+            "auth_api_key_stderr": (
+                dict(auth_rc=0, auth_stdout="", auth_stderr="Logged in using an API key\n"),
+                "auth_method_not_allowed",
+            ),
+            "auth_api_key_mixed_streams": (
+                dict(auth_rc=0, auth_stdout="Logged in using ChatGPT\n", auth_stderr="Logged in using an API key\n"),
                 "auth_method_not_allowed",
             ),
             "auth_unexpected": (
@@ -329,6 +345,55 @@ class DispatchPocTests(unittest.TestCase):
 
         missing_cli_cfg = self.config(codex_exe=str(self.root / "missing-codex.exe"))
         self.assertEqual(self.run_once(FakeRunner([issue()]), missing_cli_cfg)["reason"], "cli_missing")
+
+    def test_auth_accepts_chatgpt_login_message_from_stderr(self):
+        runner = FakeRunner([issue()], auth_stdout="", auth_stderr="Logged in using ChatGPT\n")
+        preflight = self.run_once(runner, live=False, preflight_only=True)
+        self.assertEqual(preflight["outcome"], "preflight_ok")
+        self.assertEqual(preflight["checks"]["auth"], "auth_ok")
+
+        live_runner = FakeRunner([issue()], auth_stdout="", auth_stderr="Logged in using ChatGPT\n")
+        report = self.run_once(live_runner)
+        self.assertEqual(report["outcome"], "launched")
+        self.assertTrue(report["success"])
+        self.assertEqual(len(live_runner.launches()), 1)
+
+    def test_rechecks_expiry_immediately_before_consuming_slot(self):
+        expires_at = ARMED + timedelta(hours=2)
+        for live in (True, False):
+            with self.subTest(live=live):
+                times = iter([expires_at - timedelta(seconds=1), expires_at + timedelta(seconds=30)])
+                runner = FakeRunner([issue()])
+                report = poc.run_once(
+                    self.config(),
+                    live=live,
+                    run=runner,
+                    clock=lambda: next(times),
+                    read_rate_limits=lambda c, t: rate_limits_payload(),
+                )
+                self.assertEqual(report, {"outcome": "outside_window"})
+                self.assertFalse((self.root / "state" / "consumed.json").exists())
+                self.assertEqual(runner.launches(), [])
+                self.assertEqual(runner.comments(), [])
+
+        in_window = iter([
+            expires_at - timedelta(seconds=1),
+            expires_at,
+            expires_at,
+            expires_at,
+        ])
+        ok_runner = FakeRunner([issue()])
+        ok_report = poc.run_once(
+            self.config(),
+            live=True,
+            run=ok_runner,
+            clock=lambda: next(in_window),
+            read_rate_limits=lambda c, t: rate_limits_payload(),
+        )
+        self.assertEqual(ok_report["outcome"], "launched")
+        self.assertEqual(ok_report["consumed_at"], poc._iso(expires_at))
+        consumed = json.loads((self.root / "state" / "consumed.json").read_text(encoding="utf-8"))
+        self.assertEqual(consumed["consumed_at"], poc._iso(expires_at))
 
     def test_capacity_failures_block_fail_closed(self):
         cases = {

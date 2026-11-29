@@ -18,10 +18,10 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 - 固定の非公開repo（`gh api repos/<OWNER>/<REPO>` で `full_name` 一致かつ `private == true` を Issue取得前に厳密検証）、完全一致のラベル、許可した作成者の数値ID（`type: User`、正整数）、`armed_at` より後かつ `now` 以下の新規Issueだけを候補にする。
 - 本文は `task: <task_type>`（PoC既定: `task: summarize-fixture-v1`）と完全一致する必要がある。Issue本文はCLIにもシェルにも渡さない。プロンプトと入力ファイル（`fixture_dir/fixture.md`）はconfigで固定し、入力ファイルはSHA-256で照合する。
 - コメント済み、PR、ロック済み、closedのIssueを除外する。候補が2件以上なら起動しない（`ambiguous`）。
-- 認証は `codex login status` の終了コード0かつ `Logged in using ChatGPT` を必須とし、非0終了コードや API key 認証を拒否する。
+- 認証は `codex login status` の終了コード0かつ `Logged in using ChatGPT`（`stdout` / `stderr` 両ストリームを確認）を必須とし、非0終了コードや API key 認証を拒否する。
 - 容量は `additional_paid_usage_required == false` を確認した上で `read_codex_rate_limits_result` を呼び、`ordinaryUsageAllowed` の明示拒否/`null`、片枠欠落（`codex-five-hour` / `codex-weekly`）、複数バケットや未分類窓の曖昧さ、未知観測元、`resetsAt` 欠落または到達、観測時刻の逆転/300秒超、`EXHAUSTED`、残量 `< min_remaining_fraction`（既定 0.2）のいずれかに当たれば消費せずに停止する。
 - `--preflight` または dry-run（`--live` なし）は、候補Issue 0件でも repo非公開性・fixture・認証・容量を検証し、事前設定の不備を検出する。
-- 起動直前に `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
+- 起動直前に現在時刻を再取得して承認期限（`armed_at <= now <= expires_at`）を再検証してから `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
 - Codex CLIは `codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -C <fixture_dir> --color never -o <state_dir>\codex-last-message.txt -` で起動し、固定プロンプトをstdinで渡す。子プロセス環境から `OPENAI_API_KEY`・`OPENAI_BASE_URL`・`OPENAI_ORG_ID`・`OPENAI_ORGANIZATION`・`OPENAI_PROJECT`・`CODEX_API_KEY`・`ANTHROPIC_API_KEY`・`ANTHROPIC_AUTH_TOKEN`・`GITHUB_TOKEN`・`GH_TOKEN` を除く。
 - 結果コメントは受付側が投稿する。コメントには終了コード、時刻、検知遅延、起動回数1を記載し、要約は `-o` 出力ファイルから読み取ってトークン（`ghp_` / `github_pat_` / `sk-*` / `Bearer ...`）・メールアドレス・Windowsパス（`\` と `/` の双方・UNCパス）を伏せ字にする。失敗時は標準エラーを載せない。結果は `state_dir/result.json` へ保存する。
 
