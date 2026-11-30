@@ -71,6 +71,8 @@ SCRUBBED_ENV = (
 )
 MAX_SUMMARY_CHARS = 4000
 CAPACITY_MAX_AGE_SECONDS = 300
+CAPACITY_BOUNDARY_REL_TOL = 1e-9
+CAPACITY_BOUNDARY_ABS_TOL = 1e-15
 SECRET_PATTERNS = (
     re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_]{10,}"),
     re.compile(r"\bsk-(?:proj-|ant-|svcacct-|admin-)?[A-Za-z0-9_-]{10,}"),
@@ -387,7 +389,15 @@ def capacity_ok(
             return False, "capacity_unknown"
         if obs.remaining_capacity <= 0:
             return False, "capacity_exhausted"
-        if obs.remaining_capacity < config.min_remaining_fraction:
+        if (
+            obs.remaining_capacity < config.min_remaining_fraction
+            and not math.isclose(
+                obs.remaining_capacity,
+                config.min_remaining_fraction,
+                rel_tol=CAPACITY_BOUNDARY_REL_TOL,
+                abs_tol=CAPACITY_BOUNDARY_ABS_TOL,
+            )
+        ):
             return False, "capacity_low"
 
     return True, "capacity_ok"

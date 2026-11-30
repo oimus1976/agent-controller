@@ -18,7 +18,7 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 ## 2026-11-30 — Issue受付からローカルCodex CLIを1回だけ起動する準備（Issue #338、PR #339、Draft / unmerged）
 
 - 2026-11-27 本人方針決定（`#338`）と PR #339 独立 L2 レビュー指摘に基づき、実証対象を既存 ChatGPT 定額認証済み Codex CLI（`codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`）へ切り替え、不要な Claude 固有コード・設定前提を除去した。
-- 受付対象リポジトリの `private == true` 事前検証（Issue 取得前）、`codex login status` の終了コード 0 かつ `Logged in using ChatGPT` 検証（`stdout` / `stderr` 両ストリーム対応、非0終了コード・API key 拒否を維持）、既存 `capacity_collect` / `codex_capacity` / `provider_capacity` を再利用した 5時間枠・週間枠両枠・`resetsAt`・300秒鮮度・`ordinaryUsageAllowed`・枯渇・追加課金禁止の fail-closed 検証、スロット消費直前の時刻再取得による `expires_at` 再検証、candidate 0件時も有効な `--preflight` / dry-run 事前確認、`/` 区切り Windows パス・UNC・`sk-` 系を含む伏せ字、`config` 不正時の `--log-file` 記録を追加した。
+- 受付対象リポジトリの `private == true` 事前検証（Issue 取得前）、`codex login status` の終了コード 0 かつ `Logged in using ChatGPT` 検証（`stdout` / `stderr` 両ストリーム対応、非0終了コード・API key 拒否を維持）、既存 `capacity_collect` / `codex_capacity` / `provider_capacity` を再利用した 5時間枠・週間枠両枠・`resetsAt`・300秒鮮度・`ordinaryUsageAllowed`・枯渇・最低残量境界（`min_remaining_fraction` 一致時の浮動小数点丸め誤差を許容し 80.1% や 100% 枯渇・容量不明・追加課金禁止の fail-closed を維持）・追加課金禁止の fail-closed 検証、スロット消費直前の時刻再取得による `expires_at` 再検証、candidate 0件時も有効な `--preflight` / dry-run 事前確認、`/` 区切り Windows パス・UNC・`sk-` 系を含む伏せ字、`config` 不正時の `--log-file` 記録を追加した。
 - 受付先非公開 repo（`oimus1976/agent-dispatch-inbox`）作成・タスク登録・1回実証・停止は未実施であり、具体値確定と1回の本人一括承認待ちである。あわせて既マージ済み `#340`（PR #341、実利用効果計測継続中）および `#335`（PR #337、AC-7 実利用実証完了によりクローズ）の表記を実態へ整合させた。
 
 ## 2026-11-29 — Draft PRの有界followと停止通知（Issue #340、PR #341 マージ済み、実利用効果計測中）

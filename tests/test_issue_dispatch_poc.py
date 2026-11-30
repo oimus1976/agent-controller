@@ -469,6 +469,63 @@ class DispatchPocTests(unittest.TestCase):
                 self.assertEqual(runner.launches(), [])
                 self.assertFalse((self.root / "state" / "consumed.json").exists())
 
+    def test_capacity_minimum_remaining_boundaries_across_both_pools(self):
+        # Default min_remaining_fraction=0.2: 79.9% and 80% (exact boundary with
+        # IEEE-754 1.0 - 80/100.0 == 0.19999999999999996) are allowed across both
+        # pools; 80.1% blocks with capacity_low; 100% blocks with capacity_exhausted.
+        allowed_default = [
+            (79.9, 10),
+            (10, 79.9),
+            (79.9, 79.9),
+            (80, 10),
+            (10, 80),
+            (80, 80),
+        ]
+        for five_hour_used, weekly_used in allowed_default:
+            with self.subTest(five_hour_used=five_hour_used, weekly_used=weekly_used):
+                payload = rate_limits_payload(five_hour_used=five_hour_used, weekly_used=weekly_used)
+                report = self.run_once(FakeRunner([issue()]), live=False, rate_limits=payload)
+                self.assertEqual(report["outcome"], "would_launch")
+
+        blocked_default = [
+            (80.1, 10, "capacity_low"),
+            (10, 80.1, "capacity_low"),
+            (80.1, 80.1, "capacity_low"),
+            (100, 10, "capacity_exhausted"),
+            (10, 100, "capacity_exhausted"),
+        ]
+        for five_hour_used, weekly_used, expected_reason in blocked_default:
+            with self.subTest(five_hour_used=five_hour_used, weekly_used=weekly_used):
+                payload = rate_limits_payload(five_hour_used=five_hour_used, weekly_used=weekly_used)
+                runner = FakeRunner([issue()])
+                report = self.run_once(runner, rate_limits=payload)
+                self.assertEqual(report, {"outcome": "blocked", "reason": expected_reason, "issue": 7})
+                self.assertEqual(runner.launches(), [])
+
+        non_default_cases = [
+            (0.1, 90, 90, True, None),
+            (0.1, 90.1, 10, False, "capacity_low"),
+            (0.1, 10, 90.1, False, "capacity_low"),
+            (0.35, 65, 65, True, None),
+            (0.35, 65.1, 10, False, "capacity_low"),
+            (0.35, 10, 65.1, False, "capacity_low"),
+            (1.0, 0, 0, True, None),
+            (1.0, 0.1, 0, False, "capacity_low"),
+            (1.0, 0, 0.1, False, "capacity_low"),
+        ]
+        for min_frac, five_hour_used, weekly_used, allowed, expected_reason in non_default_cases:
+            with self.subTest(min_frac=min_frac, five_hour_used=five_hour_used, weekly_used=weekly_used):
+                cfg = self.config(min_remaining_fraction=min_frac)
+                payload = rate_limits_payload(five_hour_used=five_hour_used, weekly_used=weekly_used)
+                if allowed:
+                    report = self.run_once(FakeRunner([issue()]), cfg, live=False, rate_limits=payload)
+                    self.assertEqual(report["outcome"], "would_launch")
+                else:
+                    runner = FakeRunner([issue()])
+                    report = self.run_once(runner, cfg, rate_limits=payload)
+                    self.assertEqual(report, {"outcome": "blocked", "reason": expected_reason, "issue": 7})
+                    self.assertEqual(runner.launches(), [])
+
     def test_dry_run_never_launches_or_comments(self):
         runner = FakeRunner([issue()])
         report = self.run_once(runner, live=False)

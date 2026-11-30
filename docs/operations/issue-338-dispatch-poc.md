@@ -19,7 +19,7 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 - 本文は `task: <task_type>`（PoC既定: `task: summarize-fixture-v1`）と完全一致する必要がある。Issue本文はCLIにもシェルにも渡さない。プロンプトと入力ファイル（`fixture_dir/fixture.md`）はconfigで固定し、入力ファイルはSHA-256で照合する。
 - コメント済み、PR、ロック済み、closedのIssueを除外する。候補が2件以上なら起動しない（`ambiguous`）。
 - 認証は `codex login status` の終了コード0かつ `Logged in using ChatGPT`（`stdout` / `stderr` 両ストリームを確認）を必須とし、非0終了コードや API key 認証を拒否する。
-- 容量は `additional_paid_usage_required == false` を確認した上で `read_codex_rate_limits_result` を呼び、`ordinaryUsageAllowed` の明示拒否/`null`、片枠欠落（`codex-five-hour` / `codex-weekly`）、複数バケットや未分類窓の曖昧さ、未知観測元、`resetsAt` 欠落または到達、観測時刻の逆転/300秒超、`EXHAUSTED`、残量 `< min_remaining_fraction`（既定 0.2）のいずれかに当たれば消費せずに停止する。
+- 容量は `additional_paid_usage_required == false` を確認した上で `read_codex_rate_limits_result` を呼び、`ordinaryUsageAllowed` の明示拒否/`null`、片枠欠落（`codex-five-hour` / `codex-weekly`）、複数バケットや未分類窓の曖昧さ、未知観測元、`resetsAt` 欠落または到達、観測時刻の逆転/300秒超、`EXHAUSTED`、残量 `< min_remaining_fraction`（既定 0.2、境界上の浮動小数点丸め誤差のみ許容）のいずれかに当たれば消費せずに停止する。
 - `--preflight` または dry-run（`--live` なし）は、候補Issue 0件でも repo非公開性・fixture・認証・容量を検証し、事前設定の不備を検出する。
 - 起動直前に現在時刻を再取得して承認期限（`armed_at <= now <= expires_at`）を再検証してから `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
 - Codex CLIは `codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -C <fixture_dir> --color never -o <state_dir>\codex-last-message.txt -` で起動し、固定プロンプトをstdinで渡す。子プロセス環境から `OPENAI_API_KEY`・`OPENAI_BASE_URL`・`OPENAI_ORG_ID`・`OPENAI_ORGANIZATION`・`OPENAI_PROJECT`・`CODEX_API_KEY`・`ANTHROPIC_API_KEY`・`ANTHROPIC_AUTH_TOKEN`・`GITHUB_TOKEN`・`GH_TOKEN` を除く。
@@ -27,7 +27,7 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 
 ## 非liveテスト（AC1）
 
-`python -m unittest tests.test_issue_dispatch_poc` で次を確認する：非対象（作成者・Bot・ラベル・古いIssue・不正本文・別タスク・コメント済み・PR・不正日時・ロック・closed）、複数候補、期限外、非公開repo検証失敗（`private=false` / `null` / API失敗 / リポジトリ名不一致時にIssue取得へ進まないこと）、`--preflight` および候補0件dry-runでの事前検証、認証失敗（非0終了コード・空出力・API key・タイムアウト・CLI欠落）、容量失敗（追加課金要求・`ordinaryUsageAllowed` 拒否/null・片枠欠落・曖昧バケット・未知窓・`resetsAt` 欠落/到達・枯渇・残量不足・収集例外）、`O_EXCL` 競合、1回起動と再発火なし、タイムアウト/失敗/空出力時の消費と失敗コメント、コメント投稿失敗時の `comment_posted=false`、伏せ字、`main()` の `--preflight` / 設定エラー時 `--log-file` 記録。
+`python -m unittest tests.test_issue_dispatch_poc` で次を確認する：非対象（作成者・Bot・ラベル・古いIssue・不正本文・別タスク・コメント済み・PR・不正日時・ロック・closed）、複数候補、期限外、非公開repo検証失敗（`private=false` / `null` / API失敗 / リポジトリ名不一致時にIssue取得へ進まないこと）、`--preflight` および候補0件dry-runでの事前検証、認証失敗（非0終了コード・空出力・API key・タイムアウト・CLI欠落・`stderr` 正常系）、容量失敗と境界（追加課金要求・`ordinaryUsageAllowed` 拒否/null・片枠欠落・曖昧バケット・未知窓・`resetsAt` 欠落/到達・枯渇・79.9%/80%/80.1%/100% および非既定 `min_remaining_fraction` 両枠境界・収集例外）、`O_EXCL` 競合、1回起動と再発火なし、タイムアウト/失敗/空出力時の消費と失敗コメント、コメント投稿失敗時の `comment_posted=false`、伏せ字、`main()` の `--preflight` / 設定エラー時 `--log-file` 記録。
 
 ## 実機preflight結果（2026-11-29、非破壊・読み取り専用）
 
