@@ -15,7 +15,12 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 ---
 
-## 2026-11-30 — Issue受付からローカルCodex CLIを1回だけ起動する準備（Issue #338、PR #339、Draft / unmerged）
+## 2026-12-04 — 消費前異常で受付を終了する限定実証準備（Issue #338、Draft）
+
+- Windowsタスクの単発起動と受付プロセスの `--poll-until-terminal` を組み合わせる。60秒で次の受付に進むのは `no_candidate` のときだけ。終了境界は排他的で、消費と実行の直前に既存の期限を確認する。
+- #338の固定操作、先行結果、Task Scheduler定義を照合する読み取り専用チェックを追加。プライベートCI用ゲートを維持する。実証は統合後の新しいexact planに対する本人承認待ち。
+
+## 2026-11-30 — Issue受付からローカルCodex CLIを1回だけ起動する準備（Issue #338、PR #339、2026-12-03 マージ済み）
 
 - 2026-11-27 本人方針決定（`#338`）と PR #339 独立 L2 レビュー指摘に基づき、実証対象を既存 ChatGPT 定額認証済み Codex CLI（`codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`）へ切り替え、不要な Claude 固有コード・設定前提を除去した。
 - 受付対象リポジトリの `private == true` 事前検証（Issue 取得前）、`codex login status` の終了コード 0 かつ `Logged in using ChatGPT` 検証（`stdout` / `stderr` 両ストリーム対応、非0終了コード・API key 拒否を維持）、既存 `capacity_collect` / `codex_capacity` / `provider_capacity` を再利用した 5時間枠・週間枠両枠・`resetsAt`・300秒鮮度・`ordinaryUsageAllowed`・枯渇・最低残量境界（`min_remaining_fraction` 一致時の浮動小数点丸め誤差を許容し 80.1% や 100% 枯渇・容量不明・追加課金禁止の fail-closed を維持）・追加課金禁止の fail-closed 検証、スロット消費直前の時刻再取得による `expires_at` 再検証、candidate 0件時も有効な `--preflight` / dry-run 事前確認、`/` 区切り Windows パス・UNC・`sk-` 系を含む伏せ字、`config` 不正時の `--log-file` 記録を追加した。

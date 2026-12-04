@@ -1,7 +1,8 @@
 """One-shot Issue intake -> local Codex CLI -> result comment (Issue #338 PoC).
 
-Each invocation is a single poll, intended to run every 60 seconds from the
-Windows Task Scheduler. It accepts at most one Issue for the whole PoC:
+The default invocation is a single poll. The Windows task runs once with
+--poll-until-terminal, which polls until the first outcome other than no_candidate.
+It accepts at most one Issue for the whole PoC:
 
 * fixed private repository (verified via GitHub API before polling issues),
   exact dispatch label, allowed author ID, created after ``armed_at`` and
@@ -34,6 +35,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import time
 from typing import Callable, Mapping, Sequence
 
 if __package__ in (None, ""):
@@ -149,7 +151,7 @@ def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict[str, object]
 
 
 def load_config(path: Path) -> Config:
-    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_reject_duplicate_keys)
     if not isinstance(raw, Mapping):
         raise ValueError("config root must be a JSON object")
 
@@ -606,7 +608,7 @@ def run_once(
             return {"outcome": "blocked", "reason": reason, "checks": checks}
         return {"outcome": "preflight_ok", "checks": checks}
 
-    if not config.armed_at <= now <= config.expires_at:
+    if not config.armed_at <= now < config.expires_at:
         return {"outcome": "outside_window"}
 
     private_ok, private_reason = repo_is_private(config, run)
@@ -631,7 +633,7 @@ def run_once(
         return {"outcome": "blocked", "reason": reason, "issue": number}
 
     consume_now = clock()
-    if not config.armed_at <= consume_now <= config.expires_at:
+    if not config.armed_at <= consume_now < config.expires_at:
         return {"outcome": "outside_window"}
 
     output_file = config.state_dir / "codex-last-message.txt"
@@ -644,6 +646,8 @@ def run_once(
 
     output_file.unlink(missing_ok=True)
     started = clock()
+    if not config.armed_at <= started < config.expires_at:
+        return {"outcome": "outside_window", "issue": number, "consumed": True}
     try:
         result = run(
             codex_argv(config, output_file),
@@ -695,6 +699,41 @@ def run_once(
     return {"outcome": "launched", **record}
 
 
+def poll_until_terminal(
+    config: Config,
+    poll: Callable[[], dict],
+    report: Callable[[dict], None],
+    *,
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    sleep: Callable[[float], None] = time.sleep,
+) -> dict:
+    while True:
+        now = clock()
+        result = poll() if config.armed_at <= now < config.expires_at else {"outcome": "outside_window"}
+        if not isinstance(result, dict) or result.get("outcome") not in (
+            "no_candidate", "outside_window", "already_consumed", "blocked",
+            "ambiguous", "would_launch", "launched", "error",
+        ):
+            result = {"outcome": "error", "kind": "UnexpectedPollOutcome"}
+        report(result)
+        if result["outcome"] != "no_candidate":
+            return result
+        next_poll = min(config.expires_at, now + timedelta(seconds=60))
+        remaining = (next_poll - clock()).total_seconds()
+        if remaining > 0:
+            sleep(remaining)
+
+
+def _write_report(report: dict, log_file: Path | None) -> None:
+    line = json.dumps({"at": _iso(datetime.now(timezone.utc)), **report}, ensure_ascii=False)
+    if log_file:
+        log_file.parent.mkdir(parents=True, exist_ok=True)
+        with log_file.open("a", encoding="utf-8") as handle:
+            handle.write(line + "\n")
+    if sys.stdout is not None:
+        print(line, flush=True)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--config", required=True, type=Path)
@@ -708,21 +747,29 @@ def main(argv: Sequence[str] | None = None) -> int:
         action="store_true",
         help="verify private repo, fixture, auth, and capacity without polling issues",
     )
+    parser.add_argument("--poll-until-terminal", action="store_true")
     parser.add_argument("--log-file", type=Path)
     args = parser.parse_args(argv)
     if args.live and args.preflight:
         parser.error("--live and --preflight cannot be used together")
+    if args.poll_until_terminal and (args.preflight or not args.log_file):
+        parser.error("--poll-until-terminal requires --log-file and cannot be used with --preflight")
     try:
         config = load_config(args.config)
+        if args.poll_until_terminal:
+            report = poll_until_terminal(
+                config,
+                lambda: run_once(config, live=args.live),
+                lambda result: _write_report(result, args.log_file),
+            )
+            success = report["outcome"] in ("outside_window", "already_consumed", "would_launch")
+            if report["outcome"] == "launched":
+                success = report.get("success") is True and report.get("comment_posted") is True
+            return 0 if success else 1
         report = run_once(config, live=args.live, preflight_only=args.preflight)
     except (OSError, subprocess.SubprocessError, RuntimeError, ValueError, TypeError, KeyError) as exc:
         report = {"outcome": "error", "kind": type(exc).__name__}
-    line = json.dumps({"at": _iso(datetime.now(timezone.utc)), **report}, ensure_ascii=False)
-    if args.log_file:
-        args.log_file.parent.mkdir(parents=True, exist_ok=True)
-        with args.log_file.open("a", encoding="utf-8") as handle:
-            handle.write(line + "\n")
-    print(line)
+    _write_report(report, args.log_file)
     return 1 if report["outcome"] == "error" else 0
 
 

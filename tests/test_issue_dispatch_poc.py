@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from scripts import issue_dispatch_poc as poc
 
@@ -362,7 +362,7 @@ class DispatchPocTests(unittest.TestCase):
         expires_at = ARMED + timedelta(hours=2)
         for live in (True, False):
             with self.subTest(live=live):
-                times = iter([expires_at - timedelta(seconds=1), expires_at + timedelta(seconds=30)])
+                times = iter([expires_at - timedelta(seconds=1), expires_at])
                 runner = FakeRunner([issue()])
                 report = poc.run_once(
                     self.config(),
@@ -376,12 +376,8 @@ class DispatchPocTests(unittest.TestCase):
                 self.assertEqual(runner.launches(), [])
                 self.assertEqual(runner.comments(), [])
 
-        in_window = iter([
-            expires_at - timedelta(seconds=1),
-            expires_at,
-            expires_at,
-            expires_at,
-        ])
+        last_second = expires_at - timedelta(seconds=1)
+        in_window = iter([last_second, last_second, last_second, expires_at])
         ok_runner = FakeRunner([issue()])
         ok_report = poc.run_once(
             self.config(),
@@ -391,9 +387,20 @@ class DispatchPocTests(unittest.TestCase):
             read_rate_limits=lambda c, t: rate_limits_payload(),
         )
         self.assertEqual(ok_report["outcome"], "launched")
-        self.assertEqual(ok_report["consumed_at"], poc._iso(expires_at))
+        self.assertEqual(ok_report["consumed_at"], poc._iso(last_second))
         consumed = json.loads((self.root / "state" / "consumed.json").read_text(encoding="utf-8"))
-        self.assertEqual(consumed["consumed_at"], poc._iso(expires_at))
+        self.assertEqual(consumed["consumed_at"], poc._iso(last_second))
+
+    def test_launch_is_denied_if_expiry_crosses_after_consumption(self):
+        config = self.config()
+        expires = config.expires_at
+        times = iter([NOW, expires - timedelta(seconds=1), expires])
+        runner = FakeRunner([issue()])
+        report = poc.run_once(config, live=True, run=runner, clock=lambda: next(times),
+                              read_rate_limits=lambda c, t: rate_limits_payload())
+        self.assertEqual(report, {"outcome": "outside_window", "issue": 7, "consumed": True})
+        self.assertTrue((config.state_dir / "consumed.json").is_file())
+        self.assertEqual(runner.launches(), [])
 
     def test_capacity_failures_block_fail_closed(self):
         cases = {
@@ -680,6 +687,63 @@ class DispatchPocTests(unittest.TestCase):
         with self.assertRaises(SystemExit) as ctx:
             poc.main(["--config", str(cfg_path), "--live", "--preflight"])
         self.assertEqual(ctx.exception.code, 2)
+
+    def test_terminal_loop_continues_only_after_no_candidate(self):
+        config = self.config()
+        for terminal in ("launched", "blocked", "ambiguous", "already_consumed", "outside_window", "error", "future"):
+            with self.subTest(terminal=terminal):
+                current = NOW
+
+                def sleep(seconds):
+                    nonlocal current
+                    self.assertEqual(seconds, 60)
+                    current += timedelta(seconds=seconds)
+
+                poll = Mock(side_effect=[
+                    {"outcome": "no_candidate"}, {"outcome": terminal}, {"outcome": "launched"},
+                ])
+                reports = []
+                result = poc.poll_until_terminal(config, poll, reports.append, clock=lambda: current, sleep=sleep)
+                self.assertEqual(poll.call_count, 2)
+                self.assertEqual(reports, [{"outcome": "no_candidate"}, result])
+                self.assertEqual(result["outcome"], "error" if terminal == "future" else terminal)
+
+    def test_terminal_loop_exception_and_expiry_do_not_poll_again(self):
+        config = self.config()
+        with self.assertRaises(OSError):
+            poll = Mock(side_effect=[OSError("mock read error"), {"outcome": "launched"}])
+            poc.poll_until_terminal(config, poll, Mock(), clock=lambda: NOW, sleep=Mock())
+        self.assertEqual(poll.call_count, 1)
+
+        current = config.expires_at - timedelta(seconds=10)
+
+        def sleep(seconds):
+            nonlocal current
+            self.assertEqual(seconds, 10)
+            current += timedelta(seconds=seconds)
+
+        poll = Mock(return_value={"outcome": "no_candidate"})
+        result = poc.poll_until_terminal(config, poll, Mock(), clock=lambda: current, sleep=sleep)
+        self.assertEqual(result, {"outcome": "outside_window"})
+        self.assertEqual(poll.call_count, 1)
+        run = Mock(side_effect=AssertionError("outside window must not call a subprocess"))
+        self.assertEqual(poc.run_once(config, live=True, run=run, clock=lambda: current), result)
+
+    def test_terminal_cli_records_failure_without_polling_after_recovery(self):
+        cfg_path = self.root / "config.json"
+        cfg_path.write_text(json.dumps(self.raw), encoding="utf-8")
+        log_file = self.root / "poll.log"
+        reports = [{"outcome": "blocked", "reason": "capacity_unknown"}, {"outcome": "launched"}]
+        actual_loop = poc.poll_until_terminal
+        with (
+            patch.object(poc, "poll_until_terminal", side_effect=lambda *args: actual_loop(*args, clock=lambda: NOW)),
+            patch.object(poc, "run_once", side_effect=reports) as poll,
+            patch("sys.stdout", io.StringIO()),
+        ):
+            code = poc.main(["--config", str(cfg_path), "--poll-until-terminal", "--log-file", str(log_file)])
+        self.assertEqual(code, 1)
+        self.assertEqual(poll.call_count, 1)
+        self.assertEqual(json.loads(log_file.read_text(encoding="utf-8"))["outcome"], "blocked")
 
 
 if __name__ == "__main__":
