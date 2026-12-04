@@ -8,7 +8,7 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 | --- | --- |
 | GitHub読み取り・非公開判定・コメント投稿 | 既存の `gh` CLIとkeyring認証（`repo` scope）。トークン環境変数は子プロセスへ渡さない |
 | Codex容量取得・判定 | `agent_controller.capacity_collect.read_codex_rate_limits_result`、`agent_controller.codex_capacity.parse_codex_rate_limits_capacity`、`agent_controller.provider_capacity.recommend_provider`（5時間枠・週間枠の両枠、鮮度300秒、reset未到達、`ordinaryUsageAllowed`、追加課金禁止） |
-| 定期起動 | `scripts/register-ai-usage-task.ps1` と同じScheduled Task構成（Limited、IgnoreNew、実行時間上限） |
+| 定期起動 | `scripts/register-ai-usage-task.ps1` と同様のScheduled Task設定（Limited、IgnoreNew、実行時間上限）に、#338専用の単発トリガーを使用 |
 | 一回分の消費 | 既存の `O_CREAT|O_EXCL` マーカー方式（`private_ci_*`、`execution_ledger` と同型） |
 
 新規コードは `scripts/issue_dispatch_poc.py`（1回のpollおよび `--preflight` を行う受付）と `tests/test_issue_dispatch_poc.py` だけである。
@@ -21,13 +21,13 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 - 認証は `codex login status` の終了コード0かつ `Logged in using ChatGPT`（`stdout` / `stderr` 両ストリームを確認）を必須とし、非0終了コードや API key 認証を拒否する。
 - 容量は `additional_paid_usage_required == false` を確認した上で `read_codex_rate_limits_result` を呼び、`ordinaryUsageAllowed` の明示拒否/`null`、片枠欠落（`codex-five-hour` / `codex-weekly`）、複数バケットや未分類窓の曖昧さ、未知観測元、`resetsAt` 欠落または到達、観測時刻の逆転/300秒超、`EXHAUSTED`、残量 `< min_remaining_fraction`（既定 0.2、境界上の浮動小数点丸め誤差のみ許容）のいずれかに当たれば消費せずに停止する。
 - `--preflight` または dry-run（`--live` なし）は、候補Issue 0件でも repo非公開性・fixture・認証・容量を検証し、事前設定の不備を検出する。
-- 起動直前に現在時刻を再取得して承認期限（`armed_at <= now <= expires_at`）を再検証してから `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
+- 消費直前とCLI起動直前に現在時刻を再取得して承認期限（`armed_at <= now < expires_at`）を再検証してから `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
 - Codex CLIは `codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -C <fixture_dir> --color never -o <state_dir>\codex-last-message.txt -` で起動し、固定プロンプトをstdinで渡す。子プロセス環境から `OPENAI_API_KEY`・`OPENAI_BASE_URL`・`OPENAI_ORG_ID`・`OPENAI_ORGANIZATION`・`OPENAI_PROJECT`・`CODEX_API_KEY`・`ANTHROPIC_API_KEY`・`ANTHROPIC_AUTH_TOKEN`・`GITHUB_TOKEN`・`GH_TOKEN` を除く。
 - 結果コメントは受付側が投稿する。コメントには終了コード、時刻、検知遅延、起動回数1を記載し、要約は `-o` 出力ファイルから読み取ってトークン（`ghp_` / `github_pat_` / `sk-*` / `Bearer ...`）・メールアドレス・Windowsパス（`\` と `/` の双方・UNCパス）を伏せ字にする。失敗時は標準エラーを載せない。結果は `state_dir/result.json` へ保存する。
 
 ## 非liveテスト（AC1）
 
-`python -m unittest tests.test_issue_dispatch_poc` で次を確認する：非対象（作成者・Bot・ラベル・古いIssue・不正本文・別タスク・コメント済み・PR・不正日時・ロック・closed）、複数候補、期限外、非公開repo検証失敗（`private=false` / `null` / API失敗 / リポジトリ名不一致時にIssue取得へ進まないこと）、`--preflight` および候補0件dry-runでの事前検証、認証失敗（非0終了コード・空出力・API key・タイムアウト・CLI欠落・`stderr` 正常系）、容量失敗と境界（追加課金要求・`ordinaryUsageAllowed` 拒否/null・片枠欠落・曖昧バケット・未知窓・`resetsAt` 欠落/到達・枯渇・79.9%/80%/80.1%/100% および非既定 `min_remaining_fraction` 両枠境界・収集例外）、`O_EXCL` 競合、1回起動と再発火なし、タイムアウト/失敗/空出力時の消費と失敗コメント、コメント投稿失敗時の `comment_posted=false`、伏せ字、`main()` の `--preflight` / 設定エラー時 `--log-file` 記録。
+`python -m unittest tests.test_issue_dispatch_poc tests.test_issue_338_operator_check` で次を確認する：非対象（作成者・Bot・ラベル・古いIssue・不正本文・別タスク・コメント済み・PR・不正日時・ロック・closed）、複数候補、期限外、非公開repo検証失敗（`private=false` / `null` / API失敗 / リポジトリ名不一致時にIssue取得へ進まないこと）、`--preflight` および候補0件dry-runでの事前検証、認証失敗（非0終了コード・空出力・API key・タイムアウト・CLI欠落・`stderr` 正常系）、容量失敗と境界（追加課金要求・`ordinaryUsageAllowed` 拒否/null・片枠欠落・曖昧バケット・未知窓・`resetsAt` 欠落/到達・枯渇・79.9%/80%/80.1%/100% および非既定 `min_remaining_fraction` 両枠境界・収集例外）、`O_EXCL` 競合、1回起動と再発火なし、タイムアウト/失敗/空出力時の消費と失敗コメント、コメント投稿失敗時の `comment_posted=false`、伏せ字、`main()` の `--preflight` / 設定エラー時 `--log-file` 記録。
 
 ## 実機preflight結果（2026-11-29、非破壊・読み取り専用）
 
@@ -42,47 +42,20 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 
 `codex exec` による推論は実行していない。実機での実呼び出しは下記の1回一括承認後に1回だけ行う。
 
-## 実行計画（具体値確定＋1回の本人一括承認が必要）
+## 実行計画（新しい exact plan への本人一括承認が必要）
 
-`rules.md §8` に従い、受付repo作成・タスク登録・1回実証・停止は具体値（対象repo・許可author ID・`fixture_sha256`・`armed_at`/`expires_at`・CLI実測状態）を埋めた exact plan として **1回の本人承認** に束ねて実施する。承認済みの権限は1回限りであり、失敗・タイムアウト時を含め自動再実行しない（`#216` 用の PowerShell AST 検証基盤とは独立であり、本 PoC では `--preflight` PASS と具体値確定を前提条件とする）。
+[前回枠の実行前中止](https://github.com/oimus1976/agent-controller/issues/338#issuecomment-7380841368) と [後続計画候補](https://github.com/oimus1976/agent-controller/issues/338#issuecomment-7414127786) は履歴。統合後の実行SHA、証拠、時刻、固定ファイルを新しい計画に束ね、本人の一括承認を得る。12月7日 10:00–12:00 JST は候補枠。実証は既存認証、既存の対話ユーザー、専用のタスクとリポジトリ1件ずつに限定する。
 
-1. **非公開受付repo・ラベル作成（承認範囲内・1回限り）**
+1. GitHub担当が専用repoを初めからprivateで作成し、Issues有効と `dispatch-poc` ラベルをAPIで再取得する。Chat担当がラベルなしの確認Issueを作成し、現物の作成者 `User/22843471` を再取得する。認証・権限の不足や作成者の不一致で停止する。
+2. 実機担当が固定fixture/configを照合し、既存 `--preflight` のJSONが `preflight_ok` かつ各内訳も成功であることを確認する。タスクは `pythonw.exe` で固定受付を `--live --poll-until-terminal --log-file` 付きで起動する。開始時刻のトリガー1件、繰り返しなし、終了境界、Interactive / Limited / IgnoreNew、手動開始・遅延開始・再起動なし、実行時間上限2時間10分。登録後にXMLを再取得して照合する。
+3. 起票前の照合を終え、受付開始を過ぎてからChat担当がラベル `dispatch-poc`、本文 `task: summarize-fixture-v1` の実証Issueを1件作る。起票直前に対象タスクが稼働中で、その開始時刻以後の最新ログが60秒以内の `no_candidate` であることを確認する。受付プロセスは `no_candidate` の場合だけ60秒間隔で続ける。異常、未知の結果、例外、成功、期限切れは終端。受付終了以降は新規に起動せず、起動済みCLIは300秒上限を適用する。
+4. 検証担当は同じIssueの結果コメント、`result.json`、`consumed.json`、`poll.log` を照合する。起動1回、終了コード0、コメント成功、検知遅延を記録する。実機担当は異常発見時に照合済みのタスクだけを停止し、終了済みを確認して解除する。成功時も終了を確認して解除する。タスクの不在を読み戻し、証拠と消費マーカーを保持する。
 
-```powershell
-gh repo create oimus1976/agent-dispatch-inbox --private --description "Issue #338 PoC intake (no code)"
-gh label create dispatch-poc --repo oimus1976/agent-dispatch-inbox --description "Issue #338 PoC dispatch" --color B60205
-```
+### #338限定の決定的照合
 
-2. **作成者アカウント再確認と固定入力・config準備**
-   - Chat 側 GitHub 連携で作成するテスト Issue の作成者 ID が `22843471`（`oimus1976` 本人 `type: User`）である前提を専用非公開 repo 上で確認する（万一 App/Bot 名義となる場合は中止し作成者規則を見直す）。
-   - 固定入力 `<STATE_ROOT>\fixture\fixture.md` を配置し、`Get-FileHash -Algorithm SHA256` の値を `<STATE_ROOT>\config.json` の `fixture_sha256` へ記入する。`armed_at` は登録時刻、`expires_at` は2時間後とする。
-3. **非破壊 preflight PASS 確認（CLI 発火・Issue 作成前）**
+`scripts/issue_338_operator_check.py` は承認済み計画のSHA-256、固定操作の候補JSON、実際に使う操作ファイル、同じ計画に束縛した新規読戻しJSON、タスクXMLを検査する。CLIは `--plan`、`--approved-sha256`、`--candidate`、`--operation`、`--evidence`、タスク工程は `--task-xml` を使う。計画は `source_sha`、`config_sha256`、`task_sha256`、`armed_at`、`expires_at`、`pythonw`、`script`、`principal`、`state_root` と `operations`（工程IDごとの実ファイルのSHA-256）を固定する。操作ファイルは確定した引数を持つ構造化呼出しデータか、構文確認済みの固定スクリプト。内容は計画の独立確認対象に含める。照合結果が返す `operation_sha256` と一致する同じバイト列を実行直前に再照合して使う。確定したタスクXMLの指紋は同ファイルの `task_digest` で求める。実行前に同じXMLの内容と実行ファイル・引数・定義を照合し、登録後や解除前は実際に読み戻したXMLを入力する。
 
-```powershell
-& "<PYTHON>" "<WORKTREE>\scripts\issue_dispatch_poc.py" --config "<STATE_ROOT>\config.json" --preflight --log-file "<STATE_ROOT>\poll.log"
-```
-
-   - 返却 JSON の `"outcome": "preflight_ok"`（`repo_private` / `fixture_ok` / `auth_ok` / `capacity_ok`）を確認する。1項目でも `blocked` の場合はタスク登録へ進まず停止する。
-4. **Scheduled Task 登録（1分間隔、2時間上限、`<PYTHONW>` でウィンドウ点滅なし）**
-
-```powershell
-$a = New-ScheduledTaskAction -Execute "<PYTHONW>" -Argument '"<WORKTREE>\scripts\issue_dispatch_poc.py" --config "<STATE_ROOT>\config.json" --live --log-file "<STATE_ROOT>\poll.log"'
-$t = New-ScheduledTaskTrigger -Once -At "<ARMED_AT_LOCAL>" -RepetitionInterval (New-TimeSpan -Minutes 1) -RepetitionDuration (New-TimeSpan -Hours 2)
-$t.EndBoundary = "<EXPIRES_AT_LOCAL_ISO>"
-$s = New-ScheduledTaskSettingsSet -ExecutionTimeLimit (New-TimeSpan -Minutes 10) -MultipleInstances IgnoreNew -DeleteExpiredTaskAfter (New-TimeSpan -Days 1)
-$p = New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
-Register-ScheduledTask -TaskName "agent-controller issue-338 PoC" -Action $a -Trigger $t -Settings $s -Principal $p
-```
-
-5. **受付 Issue 作成（AC3）と結果確認（AC4）**
-   - Chat が `oimus1976/agent-dispatch-inbox` にラベル `dispatch-poc`、本文 `task: summarize-fixture-v1` の Issue を1件作成する。以後、人間は介在しない。
-   - 確認対象：対象 Issue への結果コメント、`<STATE_ROOT>\state\result.json`（CLI開始/終了時刻、終了コード、検知遅延、`launch_count=1`、`comment_posted`）、`<STATE_ROOT>\state\consumed.json`、`<STATE_ROOT>\poll.log`（`launched` が1行だけで以後の行がすべて `already_consumed` であること）。
-6. **停止（証拠保全）**
-   - タスクを解除する。`<STATE_ROOT>\state\consumed.json` は再発火防止・非再利用の証拠として削除せず残す。
-
-```powershell
-Unregister-ScheduledTask -TaskName "agent-controller issue-338 PoC" -Confirm:$false
-```
+候補は `step` とその固定引数、読戻しは `plan_sha256`、`observed_at`（60秒以内）、最新の `source`、各工程で要求する事前結果を持つ。同ファイルの `expected_candidates` と `requirements` を入出力の契約とする。作成前の不在は認証済み一覧等と照合し、アクセス拒否や単独の404を不在として扱わない。作成者は実際の確認Issue、タスクは正確なパスで新規取得した結果から構成する。運用側は成功した照合と同じ引数・定義で直ちに標準操作を行い、読戻しで条件を再確認する。不一致・不明で後続工程を停止する。PowerShellを運用者に提示する場合は同じ候補をWindows PowerShell 5.1で構文解析し、固定操作との一致を確認する。判定は操作の実行・承認発行・読戻しの取得を行わない。#216専用ゲートには変更を加えない。
 
 config例（値は placeholder）：
 
