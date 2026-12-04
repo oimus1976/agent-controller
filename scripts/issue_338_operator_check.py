@@ -98,8 +98,9 @@ def check(
     evidence: dict,
     *,
     now: datetime,
+    operation: bytes,
     task_xml: bytes | None = None,
-) -> None:
+) -> str:
     """Raise on a mismatch. Evidence must come from the operator's fresh reads."""
     digest = sha256(plan_bytes).hexdigest()
     if digest != approved_sha256 or evidence.get("plan_sha256") != digest:
@@ -143,6 +144,9 @@ def check(
         raise ValueError("unknown_step")
     if not _equal(candidate, {"step": step, **expected_candidates[step]}):
         raise ValueError("target_mismatch")
+    operation_sha = sha256(operation).hexdigest()
+    if not operation or plan["operations"].get(step) != operation_sha:
+        raise ValueError("operation_artifact_mismatch")
     if step in PREPARE and not armed - timedelta(hours=1) <= now < armed:
         raise ValueError("outside_prepare_window")
     if step == "create_dispatch" and not armed < now < expires:
@@ -167,15 +171,28 @@ def check(
         "consumed_absent": True,
     }
     requirements["register_task"] = {**intake_ready, "task_absent": True, "principal": plan["principal"]}
-    requirements["create_dispatch"] = {**intake_ready, "registered_task": target_task, "dispatch_absent": True}
+    requirements["create_dispatch"] = {
+        **intake_ready, "registered_task": target_task, "dispatch_absent": True, "task_running": True,
+    }
     requirements["stop_task"] = {"registered_task": target_task}
     requirements["unregister_task"] = {"registered_task": target_task, "task_stopped": True}
     if any(not _equal(evidence.get(key), value) for key, value in requirements[step].items()):
         raise ValueError("missing_or_mismatched_prior_evidence")
+    if step == "create_dispatch":
+        receiver = evidence["receiver"]
+        started_at = _utc(receiver["task_started_at"])
+        last_poll = _utc(receiver["last_poll_at"])
+        if (
+            receiver.get("outcome") != "no_candidate"
+            or not armed <= started_at <= last_poll <= now
+            or now - last_poll > timedelta(seconds=60)
+        ):
+            raise ValueError("receiver_not_ready")
     if step in TASK_STEPS:
         if task_xml is None:
             raise ValueError("missing_task_definition")
         _check_task(task_xml, plan, armed, expires)
+    return operation_sha
 
 
 def main() -> int:
@@ -183,22 +200,24 @@ def main() -> int:
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--approved-sha256", required=True)
     parser.add_argument("--candidate", required=True, type=Path)
+    parser.add_argument("--operation", required=True, type=Path)
     parser.add_argument("--evidence", required=True, type=Path)
     parser.add_argument("--task-xml", type=Path)
     args = parser.parse_args()
     try:
-        check(
+        operation_sha = check(
             args.plan.read_bytes(),
             args.approved_sha256,
             _read_json(args.candidate.read_bytes()),
             _read_json(args.evidence.read_bytes()),
             now=datetime.now(timezone.utc),
+            operation=args.operation.read_bytes(),
             task_xml=args.task_xml.read_bytes() if args.task_xml else None,
         )
-    except (OSError, ValueError, KeyError, TypeError, ET.ParseError) as exc:
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ET.ParseError) as exc:
         print(json.dumps({"outcome": "BLOCKED", "reason": str(exc)}))
         return 1
-    print(json.dumps({"outcome": "PASS_TO_OPERATOR"}))
+    print(json.dumps({"outcome": "PASS_TO_OPERATOR", "operation_sha256": operation_sha}))
     return 0
 
 

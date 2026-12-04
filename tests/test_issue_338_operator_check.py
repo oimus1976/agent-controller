@@ -27,10 +27,14 @@ TASK_XML = rf"""<Task xmlns="http://schemas.microsoft.com/windows/2004/02/mit/ta
 
 class OperatorCheckTests(unittest.TestCase):
     def setUp(self):
+        self.operations = {step: f"approved {step}".encode() for step in (
+            "register_task", "create_dispatch", "stop_task", "unregister_task",
+        )}
         self.plan = {
             "source_sha": "a" * 40, "config_sha256": "b" * 64, "task_sha256": gate.task_digest(TASK_XML),
             "armed_at": START, "expires_at": END, "pythonw": PYTHON,
             "script": SCRIPT, "principal": "c-admin", "state_root": ROOT,
+            "operations": {step: sha256(raw).hexdigest() for step, raw in self.operations.items()},
         }
         self.target_task = {"task": gate.TASK, "definition_sha256": self.plan["task_sha256"]}
         self.evidence = {
@@ -50,18 +54,19 @@ class OperatorCheckTests(unittest.TestCase):
             "principal": "c-admin",
         }
 
-    def check(self, candidate, *, evidence=None, now=PREPARE, task_xml=TASK_XML):
+    def check(self, candidate, *, evidence=None, now=PREPARE, task_xml=TASK_XML, operation=None):
         raw = json.dumps(self.plan).encode()
         digest = sha256(raw).hexdigest()
         actual = self.evidence if evidence is None else evidence
-        gate.check(
-            raw, digest, {"step": "register_task", **candidate},
+        request = {"step": "register_task", **candidate}
+        return gate.check(
+            raw, digest, request,
             {"plan_sha256": digest, "observed_at": now.isoformat(), **actual},
-            now=now, task_xml=task_xml,
+            now=now, task_xml=task_xml, operation=operation if operation is not None else self.operations[request["step"]],
         )
 
     def test_registration_positive_and_rejects_target_prior_evidence_or_swap(self):
-        self.check(self.target_task)
+        self.assertEqual(self.check(self.target_task), self.plan["operations"]["register_task"])
         with self.assertRaisesRegex(ValueError, "target_mismatch"):
             self.check({**self.target_task, "task": r"\other"})
         for key in ("preflight", "probe_author", "task_absent", "consumed_absent"):
@@ -69,6 +74,8 @@ class OperatorCheckTests(unittest.TestCase):
                 self.check(self.target_task, evidence={k: v for k, v in self.evidence.items() if k != key})
         with self.assertRaisesRegex(ValueError, "task_definition_mismatch"):
             self.check(self.target_task, task_xml=TASK_XML.replace(b"pythonw.exe", b"other.exe"))
+        with self.assertRaisesRegex(ValueError, "operation_artifact_mismatch"):
+            self.check(self.target_task, operation=self.operations["register_task"] + b"\nStop-OtherTask")
         with self.assertRaisesRegex(ValueError, "stale_or_future"):
             self.check(self.target_task, evidence={**self.evidence, "observed_at": START})
 
@@ -89,8 +96,17 @@ class OperatorCheckTests(unittest.TestCase):
             "step": "create_dispatch", "repository": gate.REPO, "title": "Issue #338 PoC dispatch",
             "body": "task: summarize-fixture-v1", "labels": [gate.LABEL],
         }
-        evidence = {**self.evidence, "registered_task": self.target_task, "dispatch_absent": True}
+        evidence = {
+            **self.evidence, "registered_task": self.target_task, "dispatch_absent": True, "task_running": True,
+            "receiver": {"task_started_at": START, "last_poll_at": START, "outcome": "no_candidate"},
+        }
         self.check(dispatch, now=DISPATCH, evidence=evidence)
+        with self.assertRaisesRegex(ValueError, "prior_evidence"):
+            self.check(dispatch, now=DISPATCH, evidence={**evidence, "task_running": False})
+        with self.assertRaisesRegex(ValueError, "receiver_not_ready"):
+            self.check(dispatch, now=DISPATCH, evidence={
+                **evidence, "receiver": {**evidence["receiver"], "outcome": "blocked"},
+            })
         with self.assertRaisesRegex(ValueError, "outside_dispatch_window"):
             self.check(dispatch, now=datetime.fromisoformat(END), evidence=evidence)
         self.check({"step": "stop_task", **self.target_task}, now=DISPATCH, evidence=evidence)
