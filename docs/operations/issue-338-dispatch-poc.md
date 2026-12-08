@@ -84,3 +84,9 @@ config例（値は placeholder）：
 - `codex.exe` のパスや認証状態が変わった場合、受付は `cli_missing` / `auth_not_logged_in` で消費せず見送る。実行承認前に `--preflight` で再確認する。
 - タスクはログオン中だけ動く（Interactive）。PCがスリープ中の場合、検知遅延が増えるか、期限切れで終了する。
 - 起動前の消費を優先するため、CLI起動後にPCが落ちると結果コメントが投稿されないまま終了する。この場合も再実行はせず、本人が `<STATE_ROOT>\state\result.json` と `<STATE_ROOT>\state\consumed.json` の有無で判断する。
+
+
+## Replacement fixed fixture (candidate)
+
+Use the exact raw bytes in [the synthetic fixture](../../tests/fixtures/issue338/fixture.md).
+The gate still pins a single literal SHA-256; this change does not authorize a live run, reuse an old plan, or allow arbitrary input. Merger and a newly approved time-bound plan are required before use.
