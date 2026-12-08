@@ -4,6 +4,10 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 このファイルは commit log の代替ではない。細かな実装差分は Git 履歴を正とし、ここでは「何を目指し、何が変わり、どの安全境界を維持したか」を Phase 単位で残す。
 
+## 2026-12-08
+
+- #338: Check in a fixed synthetic dispatch fixture and preserve its exact bytes across platforms. A fixture update does not provide live execution authority.
+
 ## 記録方針
 
 - 日付は、確認できる場合は merge / commit の日付を基準とする。
