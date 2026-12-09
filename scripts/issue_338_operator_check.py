@@ -1,4 +1,10 @@
-"""Read-only binding check for the approved #338 operation and fresh readbacks."""
+"""Read-only binding check for the approved #338 operation and fresh readbacks.
+
+The operator reads effective values from the registered COM definition, independently
+of its XML. Resolve a bare local account through the exact host's NTAccount to SID
+or use the SID returned by COM directly; a lookup failure is not a readback.
+Capture NextRunTime from Scheduler before the one-shot trigger; do not substitute XML.
+"""
 
 from __future__ import annotations
 
@@ -47,8 +53,11 @@ def task_digest(raw: bytes) -> str:
     return sha256(ET.canonicalize(ET.tostring(xml, encoding="unicode"), strip_text=False).encode()).hexdigest()
 
 
-def _check_task(raw: bytes, plan: dict, armed: datetime, expires: datetime) -> None:
-    if task_digest(raw) != plan["task_sha256"]:
+def _check_task(
+    raw: bytes, plan: dict, armed: datetime, expires: datetime, *, registered: bool = False,
+) -> None:
+    key = "registered_task_sha256" if registered else "task_sha256"
+    if task_digest(raw) != plan[key]:
         raise ValueError("task_definition_mismatch")
     xml = ET.fromstring(raw)
     triggers = xml.findall("t:Triggers/*", TASK_NS)
@@ -70,6 +79,7 @@ def _check_task(raw: bytes, plan: dict, armed: datetime, expires: datetime) -> N
     ):
         raise ValueError("task_trigger_not_bounded")
 
+    _check_task_shape(xml, registered=registered)
     expected = {
         "t:Actions/t:Exec/t:Command": plan["pythonw"],
         "t:Actions/t:Exec/t:Arguments": (
@@ -84,11 +94,85 @@ def _check_task(raw: bytes, plan: dict, armed: datetime, expires: datetime) -> N
         "t:Settings/t:AllowStartOnDemand": "false",
         "t:Settings/t:ExecutionTimeLimit": "PT2H10M",
     }
+    # Only the two demonstrated fail-closed defaults may be absent from persisted XML.
+    omittable = {
+        "t:Principals/t:Principal/t:RunLevel",
+        "t:Settings/t:StartWhenAvailable",
+    } if registered else set()
     if (
         xml.find("t:Settings/t:RestartOnFailure", TASK_NS) is not None
-        or any(xml.findtext(key, namespaces=TASK_NS) != value for key, value in expected.items())
+        or any(xml.findtext(key, namespaces=TASK_NS) != value
+               and not (key in omittable and xml.find(key, TASK_NS) is None)
+               for key, value in expected.items())
     ):
         raise ValueError("task_policy_mismatch")
+
+
+def _check_task_shape(xml: ET.Element, *, registered: bool) -> None:
+    """Reject unreviewed fields in either Scheduler representation."""
+    prefix = "{" + TASK_NS["t"] + "}"
+
+    def children(node: ET.Element, required: set[str], optional: set[str] = frozenset()):
+        nodes = {}
+        for item in node:
+            name = item.tag.removeprefix(prefix)
+            if item.tag != prefix + name or name in nodes or name not in required | optional:
+                raise ValueError("task_native_shape_mismatch")
+            nodes[name] = item
+        if not required <= nodes.keys():
+            raise ValueError("task_native_shape_mismatch")
+        return nodes
+
+    def branch(node: ET.Element, required: set[str], optional: set[str] = frozenset(),
+               attrs: dict | None = None):
+        if node.attrib != (attrs or {}) or (node.text or "").strip():
+            raise ValueError("task_native_shape_mismatch")
+        return children(node, required, optional)
+
+    def leaf(node: ET.Element, expected: str | None = None):
+        if node.attrib or len(node) or node.text is None or (expected is not None and node.text != expected):
+            raise ValueError("task_native_shape_mismatch")
+
+    if xml.tag != prefix + "Task":
+        raise ValueError("task_native_shape_mismatch")
+    mandatory = {"Principals", "Settings", "Triggers", "Actions"}
+    if registered:
+        root = branch(xml, mandatory | {"RegistrationInfo"}, attrs={"version": "1.2"})
+        leaf(branch(root["RegistrationInfo"], {"URI"})["URI"], TASK)
+    else:
+        root = branch(xml, mandatory, {"RegistrationInfo"},
+                      attrs={"version": "1.2"} if "version" in xml.attrib else {})
+        if "RegistrationInfo" in root:
+            branch(root["RegistrationInfo"], set())
+    principal = branch(root["Principals"], {"Principal"})["Principal"]
+    for item in branch(principal, {"UserId", "LogonType"}, {"RunLevel"},
+                       {"id": "Author"} if registered else {}).values():
+        leaf(item)
+    trigger = branch(root["Triggers"], {"TimeTrigger"})["TimeTrigger"]
+    for item in branch(trigger, {"StartBoundary", "EndBoundary"}, {"Enabled", "RandomDelay"}).values():
+        leaf(item)
+    action = branch(root["Actions"], {"Exec"}, attrs={"Context": "Author"} if registered else {})["Exec"]
+    for item in branch(action, {"Command", "Arguments"}).values():
+        leaf(item)
+    safe_authored_defaults = {
+        "AllowHardTerminate": "true", "RunOnlyIfNetworkAvailable": "false", "Enabled": "true",
+        "Hidden": "false", "RunOnlyIfIdle": "false", "WakeToRun": "false", "Priority": "7",
+    }
+    properties = branch(
+        root["Settings"],
+        {"AllowStartOnDemand", "ExecutionTimeLimit", "MultipleInstancesPolicy"},
+        {"DisallowStartIfOnBatteries", "StopIfGoingOnBatteries", "IdleSettings", "StartWhenAvailable"}
+        | (set() if registered else safe_authored_defaults.keys()),
+    )
+    if "IdleSettings" in properties:
+        idle = branch(properties.pop("IdleSettings"),
+                      {"Duration", "WaitTimeout", "StopOnIdleEnd", "RestartOnIdle"})
+        for name, expected in {"Duration": "PT10M", "WaitTimeout": "PT1H",
+                               "StopOnIdleEnd": "true", "RestartOnIdle": "false"}.items():
+            leaf(idle[name], expected)
+    for name, item in properties.items():
+        leaf(item, "false" if name in {"DisallowStartIfOnBatteries", "StopIfGoingOnBatteries"}
+             else safe_authored_defaults.get(name))
 
 
 def check(
@@ -113,6 +197,8 @@ def check(
         not re.fullmatch(r"[0-9a-f]{40}", plan["source_sha"])
         or not re.fullmatch(r"[0-9a-f]{64}", plan["config_sha256"])
         or not re.fullmatch(r"[0-9a-f]{64}", plan["task_sha256"])
+        or not re.fullmatch(r"[0-9a-f]{64}", plan.get("registered_task_sha256", ""))
+        or not re.fullmatch(r"S-1-5-(?:[0-9]+-)+[0-9]+", plan.get("principal", ""))
         or expires - armed != timedelta(hours=2)
         or any(not PureWindowsPath(plan[key]).is_absolute() or re.search(r'["\r\n]', plan[key])
                for key in ("script", "state_root", "pythonw"))
@@ -123,7 +209,8 @@ def check(
         raise ValueError("source_or_plan_mismatch")
     step = candidate.get("step")
     repo = {"repository": REPO}
-    target_task = {"task": TASK, "definition_sha256": plan["task_sha256"]}
+    input_task = {"task": TASK, "definition_sha256": plan["task_sha256"]}
+    target_task = {"task": TASK, "definition_sha256": plan["registered_task_sha256"]}
     expected_candidates = {
         "create_repo": {**repo, "private": True},
         "create_label": {**repo, "label": LABEL},
@@ -133,7 +220,7 @@ def check(
         "stage_inputs": {
             "state_root": plan["state_root"], "config_sha256": plan["config_sha256"], "fixture_sha256": FIXTURE_SHA,
         },
-        "register_task": target_task,
+        "register_task": input_task,
         "create_dispatch": {
             **repo, "title": "Issue #338 PoC dispatch", "body": "task: summarize-fixture-v1", "labels": [LABEL],
         },
@@ -178,7 +265,16 @@ def check(
     requirements["unregister_task"] = {"registered_task": target_task, "task_stopped": True}
     if any(not _equal(evidence.get(key), value) for key, value in requirements[step].items()):
         raise ValueError("missing_or_mismatched_prior_evidence")
+    if step in TASK_STEPS and step != "register_task":
+        if not _equal(evidence.get("registered_effective"), {
+            "account_sid": plan["principal"], "logon_type": 3, "run_level": 0,
+            "manual_start": False, "start_when_available": False, "trigger_enabled": True,
+        }):
+            raise ValueError("task_effective_policy_unverified")
     if step == "create_dispatch":
+        next_run = evidence.get("registered_next_run_at")
+        if not isinstance(next_run, str) or _utc(next_run) != armed:
+            raise ValueError("task_resolved_start_unverified")
         receiver = evidence["receiver"]
         started_at = _utc(receiver["task_started_at"])
         last_poll = _utc(receiver["last_poll_at"])
@@ -191,7 +287,7 @@ def check(
     if step in TASK_STEPS:
         if task_xml is None:
             raise ValueError("missing_task_definition")
-        _check_task(task_xml, plan, armed, expires)
+        _check_task(task_xml, plan, armed, expires, registered=step != "register_task")
     return operation_sha
 
 
