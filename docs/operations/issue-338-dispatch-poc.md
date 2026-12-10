@@ -22,8 +22,15 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 - 容量は `additional_paid_usage_required == false` を確認した上で `read_codex_rate_limits_result` を呼び、`ordinaryUsageAllowed` の明示拒否/`null`、片枠欠落（`codex-five-hour` / `codex-weekly`）、複数バケットや未分類窓の曖昧さ、未知観測元、`resetsAt` 欠落または到達、観測時刻の逆転/300秒超、`EXHAUSTED`、残量 `< min_remaining_fraction`（既定 0.2、境界上の浮動小数点丸め誤差のみ許容）のいずれかに当たれば消費せずに停止する。
 - `--preflight` または dry-run（`--live` なし）は、候補Issue 0件でも repo非公開性・fixture・認証・容量を検証し、事前設定の不備を検出する。
 - 消費直前とCLI起動直前に現在時刻を再取得して承認期限（`armed_at <= now < expires_at`）を再検証してから `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
-- Codex CLIは `codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --skip-git-repo-check -C <fixture_dir> --color never -o <state_dir>\codex-last-message.txt -` で起動し、固定プロンプトをstdinで渡す。子プロセス環境から `OPENAI_API_KEY`・`OPENAI_BASE_URL`・`OPENAI_ORG_ID`・`OPENAI_ORGANIZATION`・`OPENAI_PROJECT`・`CODEX_API_KEY`・`ANTHROPIC_API_KEY`・`ANTHROPIC_AUTH_TOKEN`・`GITHUB_TOKEN`・`GH_TOKEN` を除く。
+- Codex CLIは `codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable shell_tool -c web_search="disabled" --skip-git-repo-check -C <fixture_dir> --color never -o <state_dir>\codex-last-message.txt -` で起動し、固定プロンプトをstdinで渡す。子プロセス環境から `OPENAI_API_KEY`・`OPENAI_BASE_URL`・`OPENAI_ORG_ID`・`OPENAI_ORGANIZATION`・`OPENAI_PROJECT`・`CODEX_API_KEY`・`ANTHROPIC_API_KEY`・`ANTHROPIC_AUTH_TOKEN`・`GITHUB_TOKEN`・`GH_TOKEN` を除く。
 - 結果コメントは受付側が投稿する。コメントには終了コード、時刻、検知遅延、起動回数1を記載し、要約は `-o` 出力ファイルから読み取ってトークン（`ghp_` / `github_pat_` / `sk-*` / `Bearer ...`）・メールアドレス・Windowsパス（`\` と `/` の双方・UNCパス）を伏せ字にする。失敗時は標準エラーを載せない。結果は `state_dir/result.json` へ保存する。
+
+
+### Fixed input and result verification
+
+The receiver, not the model, reads only the exact approved fictional fixture. It rejects redirected or non-regular paths, checks the byte limit, checks the fixed SHA-256, and passes those same bytes as quoted data on stdin. No Issue text, paths, or credentials are placed in the prompt. The CLI keeps the read-only sandbox and adds explicit shell-tool and web-search restrictions. It is instructed to return a structured extraction without calling tools or asking for input.
+
+Transport is not success. Exit 0, a nonempty response, or a posted GitHub comment alone is not enough. The receiver strictly checks the model-returned match for the Bluebird team, sandboxed library room reservation, count of two, conflict rejection, and no modification to the real calendar. It formats a concise Japanese summary of those validated fields only. Missing/wrong facts, a refusal, a request to paste text, unexpected fields, or malformed output causes a failure reply without publishing unverified raw text. PASS requires the verified summary and confirmed delivery, then the standard task closeout.
 
 ## 非liveテスト（AC1）
 
