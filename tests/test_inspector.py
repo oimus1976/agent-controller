@@ -1,3 +1,4 @@
+import json
 import unittest
 from unittest.mock import patch
 from agent_controller.inspector import (
@@ -819,6 +820,105 @@ class TestInspector(unittest.TestCase):
         self.assertIsNone(result['check_runs'])
         self.assertEqual(result['actions_ci_status'], "UNAVAILABLE")
         self.assertEqual(result['classification'], "NEEDS_REVIEW")
+
+class TestCodexSummaryV1(unittest.TestCase):
+    head = "b" * 40
+    stale = "a" * 40
+    bot = {"login": "chatgpt-codex-connector[bot]", "type": "Bot"}
+    marker = "<!-- codex-pull-request-review-summary -->"
+    prefix = "<!-- codex-review-state:v1 "
+
+    def body(self, lane="code_review", **updates):
+        lanes = {
+            "code_review": dict(commit_sha=self.head, status="completed",
+                                has_any_findings=False, has_unresolved_findings=False),
+            "security_review": dict(commit_sha=None, status=None,
+                                    has_any_findings=None, has_unresolved_findings=None),
+        }
+        lanes[lane].update(updates)
+        return self.marker + "\n" + self.prefix + json.dumps(lanes) + " -->\n"
+
+    def comment(self, body, user=None):
+        return {"user": self.bot if user is None else user, "body": body, "reactions": []}
+
+    def evidence(self, *comments, reviews=(), threads=(), complete=True, head_changed=False):
+        surfaces = [
+            ReviewSurfaceStatus(name, "COMPLETE", True) if complete or name != "reactions"
+            else ReviewSurfaceStatus(name, "UNAVAILABLE", False, "fixture")
+            for name in REQUIRED_GITHUB_SURFACES
+        ]
+        return build_canonical_review_evidence(
+            repo="owner/repo", pr_number=1, head_sha=self.head, surfaces=surfaces,
+            issue_comments=comments, reviews=reviews, review_threads_graphql=threads,
+            head_changed=head_changed,
+        )
+
+    def test_trusted_exact_clean_is_review_ready(self):
+        evidence = self.evidence(self.comment(self.body()))
+        self.assertTrue(evidence.collection_complete)
+        self.assertEqual(evidence.verdict, "CLEAN")
+        self.assertEqual(classify_pr(dict(
+            repo="owner/repo", pr=1, head_sha=self.head, state="open",
+            scope_status="SATISFIED", actions_ci_status="PASS",
+            canonical_review_evidence=evidence.to_dict(),
+        )), "REVIEW_READY")
+
+    def test_summary_cannot_infer_clean_from_other_states_or_origins(self):
+        cases = [
+            ("stale", self.body(commit_sha=self.stale), self.bot, "ABSENT"),
+            ("untrusted", self.body(), {"login": "different", "type": "User"}, "ABSENT"),
+            ("wrong actor type", self.body(), dict(self.bot, type="User"), "ABSENT"),
+            ("unresolved", self.body(has_any_findings=True, has_unresolved_findings=True),
+             self.bot, "BLOCKING"),
+            ("resolved findings", self.body(has_any_findings=True), self.bot, "PENDING"),
+            ("unknown status", self.body(status="future"), self.bot, "PENDING"),
+            ("security active", self.body("security_review", commit_sha=self.head, status="running"),
+             self.bot, "PENDING"),
+            ("stale security", self.body("security_review", commit_sha=self.stale, status="completed",
+                                         has_any_findings=False, has_unresolved_findings=False),
+             self.bot, "PENDING"),
+            ("security finding", self.body("security_review", commit_sha=self.head, status="completed",
+                                           has_any_findings=True, has_unresolved_findings=True),
+             self.bot, "BLOCKING"),
+        ]
+        for label, body, author, expected in cases:
+            with self.subTest(label=label):
+                self.assertEqual(self.evidence(self.comment(body, author)).verdict, expected)
+
+    def test_ambiguous_or_partial_snapshot_fails_closed(self):
+        body = self.body()
+        evidence = (
+            self.evidence(self.comment(body), self.comment(body)),
+            self.evidence(self.comment(body.replace("state:v1", "state:v9"))),
+            self.evidence(self.comment(self.marker + "\n" + self.prefix + "{ -->")),
+            self.evidence(self.comment(body.replace(
+                '"status": "completed"', '"status": "completed", "status": "completed"'
+            ))),
+            self.evidence(self.comment(body.replace(', "has_unresolved_findings": false', ""))),
+            self.evidence(self.comment(body), complete=False),
+            self.evidence(self.comment(body), head_changed=True),
+            self.evidence(self.comment(body), threads=[dict(
+                isResolved=False, comments={"nodes": [{
+                    "author": self.bot, "originalCommit": {"oid": self.head},
+                    "pullRequestReview": {"databaseId": 2},
+                }]}
+            )]),
+        )
+        for observed in evidence:
+            self.assertFalse(observed.collection_complete)
+            self.assertEqual(observed.verdict, "UNCERTAIN")
+
+    def test_legacy_preserved_but_cannot_override_current_summary_or_blocker(self):
+        legacy = self.comment(f"Didn't find any major issues.\nReviewed commit: {self.head[:10]}")
+        current = self.comment(self.body())
+        stale = self.comment(self.body(commit_sha=self.stale))
+        pending = self.comment(self.body(status="running"))
+        blocker = dict(id=1, user=self.bot, commit_id=self.head, state="CHANGES_REQUESTED")
+        self.assertEqual(self.evidence(legacy).verdict, "CLEAN")
+        self.assertEqual(self.evidence(stale, current).verdict, "CLEAN")
+        self.assertEqual(self.evidence(legacy, pending).verdict, "PENDING")
+        self.assertEqual(self.evidence(current, reviews=[blocker]).verdict, "BLOCKING")
+
 
 if __name__ == '__main__':
     unittest.main()
