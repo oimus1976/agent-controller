@@ -16,6 +16,12 @@ NOW = ARMED + timedelta(minutes=10)
 FUTURE_FIVE_HOUR_RESET = int((NOW + timedelta(hours=3)).timestamp())
 FUTURE_WEEKLY_RESET = int((NOW + timedelta(days=3)).timestamp())
 AUTHOR = 4242
+FIXTURE = (Path(__file__).parent / "fixtures" / "issue338" / "fixture.md").read_bytes()
+TRUE_FACTS = {
+    "team": "Bluebird", "trial_activity": "library room reservation", "reservation_count": 2,
+    "separate_sandbox": True, "rejects_conflict": True, "real_calendar_unchanged": True,
+}
+
 
 
 def rate_limits_payload(
@@ -141,7 +147,7 @@ class FakeRunner:
                 return self.codex(argv, kw)
             out_path = Path(argv[argv.index("-o") + 1])
             out_path.parent.mkdir(parents=True, exist_ok=True)
-            out_path.write_text("- 要約\n", encoding="utf-8")
+            out_path.write_text(json.dumps(TRUE_FACTS), encoding="utf-8")
             return subprocess.CompletedProcess(argv, 0, "", "")
         raise AssertionError(f"unexpected command {argv}")
 
@@ -161,7 +167,7 @@ class DispatchPocTests(unittest.TestCase):
         root = Path(self.tmp.name)
         fixture_dir = root / "fixture"
         fixture_dir.mkdir()
-        (fixture_dir / poc.FIXTURE_NAME).write_text("固定テスト文書\n", encoding="utf-8")
+        (fixture_dir / poc.FIXTURE_NAME).write_bytes(FIXTURE)
         exe = root / "codex.exe"
         exe.write_bytes(b"")
         self.raw = {
@@ -563,18 +569,21 @@ class DispatchPocTests(unittest.TestCase):
         self.assertEqual(argv[1:3], ["exec", "--sandbox"])
         self.assertEqual(argv[argv.index("--sandbox") + 1], "read-only")
         self.assertIn("--ephemeral", argv)
+        self.assertEqual(argv[argv.index("--disable") + 1], "shell_tool")
+        self.assertIn('web_search="disabled"', argv)
         self.assertIn("--ignore-user-config", argv)
         self.assertIn("--ignore-rules", argv)
         self.assertIn("--skip-git-repo-check", argv)
         self.assertEqual(argv[argv.index("-C") + 1], str(self.root / "fixture"))
         self.assertEqual(argv[argv.index("--model") + 1], "gpt-5-codex")
         self.assertEqual(argv[-1], "-")
-        self.assertEqual(kw["input"], poc.PROMPT)
+        self.assertEqual(kw["input"], poc.PROMPT + "\n<fictional_fixture>\n"
+                         + FIXTURE.decode("utf-8") + "</fictional_fixture>\n")
         self.assertNotIn("task: summarize-fixture-v1", " ".join(argv) + kw["input"])
         self.assertFalse({"OPENAI_API_KEY", "GITHUB_TOKEN", "GH_TOKEN"} & set(kw["env"]))
 
         self.assertEqual(len(runner.comments()), 1)
-        self.assertIn("- 要約", runner.comments()[0])
+        self.assertIn("Bluebird", runner.comments()[0])
         self.assertTrue((self.root / "state" / "result.json").is_file())
 
         again = FakeRunner([issue()])
@@ -610,6 +619,56 @@ class DispatchPocTests(unittest.TestCase):
                 self.assertNotIn("secret", runner.comments()[0])
                 self.assertTrue((state / "consumed.json").exists())
                 self.assertTrue((state / "result.json").exists())
+
+    def test_prompt_defines_literal_activity_and_fixture_acceptance_criteria(self):
+        self.assertIn("shortest verbatim activity noun phrase", poc.PROMPT)
+        self.assertIn("omit any leading article and terminal punctuation", poc.PROMPT)
+        self.assertIn("what the fixture requires for success", poc.PROMPT)
+        self.assertIn("not whether a real operation was performed", poc.PROMPT)
+        self.assertNotIn("Bluebird", poc.PROMPT)
+        self.assertNotIn("library room reservation", poc.PROMPT)
+
+    def test_exit_zero_refusal_or_wrong_content_is_reported_as_failure(self):
+        correct = json.dumps(TRUE_FACTS)
+        cases = [
+            "Please paste the fixture.",
+            json.dumps({**TRUE_FACTS, "reservation_count": 1}),
+            json.dumps({**TRUE_FACTS, "rejects_conflict": 1}),
+            json.dumps({**TRUE_FACTS, "real_calendar_unchanged": False}),
+            correct[:-1] + ', "team": "Bluebird"}',
+            correct + "\nPlease paste the fixture.",
+            "x" * (poc.MAX_RESULT_BYTES + 1),
+        ]
+        for i, response in enumerate(cases):
+            def fake(argv, kw):
+                Path(argv[argv.index("-o") + 1]).write_text(response, encoding="utf-8")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+            with self.subTest(response=response[:60]):
+                runner = FakeRunner([issue()], codex=fake)
+                report = self.run_once(runner, self.config(state_dir=str(self.root / f"case-{i}")))
+                self.assertEqual((report["exit_code"], report["success"], report["summary_status"]),
+                                 (0, False, "invalid_or_missing"))
+                self.assertNotIn(response, runner.comments()[0])
+                self.assertNotIn("Bluebird", runner.comments()[0])
+
+    def test_same_digest_through_redirect_is_rejected(self):
+        root = self.root / "fixture"
+        link = self.root / "redirect"
+        if os.name == "nt":
+            import _winapi
+            _winapi.CreateJunction(str(root), str(link))
+        else:
+            link.symlink_to(root, target_is_directory=True)
+        self.assertFalse(poc.fixture_ok(self.config(fixture_dir=str(link))))
+
+    def test_forged_approved_config_hash_cannot_choose_alternate_content(self):
+        data = b"alternate content"
+        (self.root / "fixture" / poc.FIXTURE_NAME).write_bytes(data)
+        runner = FakeRunner([issue()])
+        report = self.run_once(runner, self.config(fixture_sha256=hashlib.sha256(data).hexdigest()))
+        self.assertEqual(report["outcome"], "blocked")
+        self.assertEqual(runner.launches(), [])
+        self.assertEqual(runner.comments(), [])
 
     def test_comment_failure_sets_comment_posted_false_and_preserves_result(self):
         runner = FakeRunner([issue()], comment_exc=subprocess.CalledProcessError(1, "gh"))
