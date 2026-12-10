@@ -620,6 +620,14 @@ class DispatchPocTests(unittest.TestCase):
                 self.assertTrue((state / "consumed.json").exists())
                 self.assertTrue((state / "result.json").exists())
 
+    def test_prompt_defines_literal_activity_and_fixture_acceptance_criteria(self):
+        self.assertIn("shortest verbatim activity noun phrase", poc.PROMPT)
+        self.assertIn("omit any leading article and terminal punctuation", poc.PROMPT)
+        self.assertIn("what the fixture requires for success", poc.PROMPT)
+        self.assertIn("not whether a real operation was performed", poc.PROMPT)
+        self.assertNotIn("Bluebird", poc.PROMPT)
+        self.assertNotIn("library room reservation", poc.PROMPT)
+
     def test_exit_zero_refusal_or_wrong_content_is_reported_as_failure(self):
         correct = json.dumps(TRUE_FACTS)
         cases = [

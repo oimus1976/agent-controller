@@ -23,7 +23,7 @@ Authority: [#338](https://github.com/oimus1976/agent-controller/issues/338)（[#
 - `--preflight` または dry-run（`--live` なし）は、候補Issue 0件でも repo非公開性・fixture・認証・容量を検証し、事前設定の不備を検出する。
 - 消費直前とCLI起動直前に現在時刻を再取得して承認期限（`armed_at <= now < expires_at`）を再検証してから `state_dir/consumed.json` を `O_EXCL` で作成する。以後の実行は、成功・失敗・タイムアウトのいずれでも `already_consumed` で即終了する。
 - Codex CLIは `codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules --disable shell_tool -c web_search="disabled" --skip-git-repo-check -C <fixture_dir> --color never -o <state_dir>\codex-last-message.txt -` で起動し、固定プロンプトをstdinで渡す。子プロセス環境から `OPENAI_API_KEY`・`OPENAI_BASE_URL`・`OPENAI_ORG_ID`・`OPENAI_ORGANIZATION`・`OPENAI_PROJECT`・`CODEX_API_KEY`・`ANTHROPIC_API_KEY`・`ANTHROPIC_AUTH_TOKEN`・`GITHUB_TOKEN`・`GH_TOKEN` を除く。
-- 結果コメントは受付側が投稿する。コメントには終了コード、時刻、検知遅延、起動回数1を記載し、要約は `-o` 出力ファイルから読み取ってトークン（`ghp_` / `github_pat_` / `sk-*` / `Bearer ...`）・メールアドレス・Windowsパス（`\` と `/` の双方・UNCパス）を伏せ字にする。失敗時は標準エラーを載せない。結果は `state_dir/result.json` へ保存する。
+- The receiver posts exit code, timestamps, detection latency, and launch count. A validated result is rendered from the checked fields; a failed result reports a fixed reason. Raw model responses and stderr are never posted. The outcome is saved to `state_dir/result.json`.
 
 
 ### Fixed input and result verification
