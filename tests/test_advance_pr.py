@@ -294,6 +294,55 @@ class AdvancePrTests(unittest.TestCase):
                 self.assertIn(result["reason"], {"CAPACITY_EXHAUSTED", "CAPACITY_REOBSERVATION_REQUIRED"})
                 executor.assert_not_called()
 
+    def test_cli_capacity_recheck_is_advisory_and_requires_a_fresh_known_reset(self):
+        from agent_controller.cli import main
+
+        for case, source, availability, observed_at, reset_at, reason, has_hint in (
+            ("fresh", "OPERATOR_OBSERVED", "EXHAUSTED", "2026-12-10T14:59:00Z",
+             "2026-12-10T15:10:00Z", "CAPACITY_EXHAUSTED", True),
+            ("no reset", "OPERATOR_OBSERVED", "EXHAUSTED", "2026-12-10T14:59:00Z",
+             None, "CAPACITY_EXHAUSTED", False),
+            ("stale", "OPERATOR_OBSERVED", "EXHAUSTED", "2026-12-10T14:55:00Z",
+             "2026-12-10T15:10:00Z", "CAPACITY_REOBSERVATION_REQUIRED", False),
+            ("elapsed", "OPERATOR_OBSERVED", "EXHAUSTED", "2026-12-10T14:59:00Z",
+             "2026-12-10T15:00:00Z", "CAPACITY_REOBSERVATION_REQUIRED", False),
+            ("unknown availability", "OPERATOR_OBSERVED", "UNKNOWN", "2026-12-10T14:59:00Z",
+             "2026-12-10T15:10:00Z", "CAPACITY_REOBSERVATION_REQUIRED", False),
+            ("unknown source", "UNKNOWN", "EXHAUSTED", "2026-12-10T14:59:00Z",
+             "2026-12-10T15:10:00Z", "CAPACITY_EXHAUSTED", False),
+        ):
+            with self.subTest(case=case):
+                capacity = dict(source=source, availability=availability, observed_at=observed_at)
+                if reset_at is not None:
+                    capacity["reset_at"] = reset_at
+                self.policy["advance_pr"]["capacity"] = capacity
+                Path(self.policy_path).write_text(json.dumps(self.policy), encoding="utf-8")
+                with (
+                    patch("sys.argv", ["agent_controller", "advance-pr", "--repo", REPO,
+                                       "--pr", "215", "--policy", self.policy_path,
+                                       "--allowed-paths", "agent_controller/*"]),
+                    patch("agent_controller.advance_pr._utc_now_iso",
+                          return_value="2026-12-10T15:00:00Z"),
+                    patch("agent_controller.advance_pr.inspect_pr", return_value=inspection()),
+                    patch("agent_controller.advance_pr.get_pr_details", return_value=pr_snapshot()),
+                    patch("agent_controller.advance_pr.plan_codex_review_request",
+                          return_value={"decision": "EXECUTABLE", "head_sha": HEAD}),
+                    patch("agent_controller.advance_pr.execute_codex_review_request") as executor,
+                    patch("sys.stdout", new_callable=io.StringIO) as stdout,
+                ):
+                    main()
+                result = json.loads(stdout.getvalue())
+                self.assertEqual((result["state"], result["reason"]), ("WAIT_CAPACITY", reason))
+                executor.assert_not_called()
+                baseline = "Observe Codex capacity/cost and update advance_pr policy; no paid fallback."
+                if has_hint:
+                    self.assertEqual(
+                        result["next_action"], baseline + " Next recheck: 2026-12-11 00:10:00 JST; "
+                        "capacity recovery is unconfirmed until freshly observed.",
+                    )
+                else:
+                    self.assertEqual(result["next_action"], baseline)
+
     def test_cli_routes_one_target_to_advance_and_prints_result(self):
         from agent_controller.cli import main
         with patch("sys.argv", ["agent_controller", "advance-pr", "--repo", REPO,
@@ -453,6 +502,33 @@ class LiveCapacityAdvancePrTests(unittest.TestCase):
                 codex_command=codex_command,
                 codex_timeout=codex_timeout,
             )
+
+    def test_two_exhausted_live_windows_show_later_reset_without_dispatch(self):
+        now = datetime(2026, 12, 10, 15, tzinfo=timezone.utc)
+        payload = json.dumps({
+            "ordinaryUsageAllowed": True,
+            "rateLimits": {
+                "limitId": "codex",
+                "primary": {"usedPercent": 100, "windowDurationMins": 300,
+                            "resetsAt": int((now + timedelta(minutes=15)).timestamp())},
+                "secondary": {"usedPercent": 100, "windowDurationMins": 10080,
+                              "resetsAt": int((now + timedelta(minutes=30)).timestamp())},
+            },
+        })
+        with (
+            patch("agent_controller.advance_pr._utc_now_iso", return_value=now.isoformat()),
+            patch("agent_controller.advance_pr.read_codex_rate_limits_result", return_value=payload),
+            patch("agent_controller.advance_pr.plan_codex_review_request",
+                  return_value={"decision": "EXECUTABLE", "head_sha": HEAD}),
+            patch("agent_controller.advance_pr.execute_codex_review_request") as executor,
+        ):
+            result = self.run_live(apply=True)
+
+        self.assertEqual((result["state"], result["reason"]), ("WAIT_CAPACITY", "CAPACITY_EXHAUSTED"))
+        self.assertIn("2026-12-11 00:30:00 JST", result["next_action"])
+        self.assertNotIn("00:15:00", result["next_action"])
+        self.assertIn("capacity recovery is unconfirmed", result["next_action"])
+        executor.assert_not_called()
 
     def _write_codex_stub(self, payload_text):
         stub_path = Path(self.directory.name) / "codex_live_stub.py"

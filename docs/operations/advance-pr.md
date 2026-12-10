@@ -54,6 +54,8 @@ python -m agent_controller.cli advance-pr --repo OWNER/REPO --pr 123 --policy po
 - **独立観測と投稿直前鮮度:** dry-run と `--apply` は独立に観測する。観測有効期間は300秒で、`--apply` では要求投稿の最終ゲート直前まで300秒以内かつreset未到達を維持し、executorが読んだ最新policyと `additional_paid_usage_required: false` の整合性も最終ゲートで照合する。
 - **AC-7（実利用効果）:** 実利用での手動転記回数削減の測定はコード統合とは別に追跡され、本手順書更新時点では未測定。
 
+`WAIT_CAPACITY / CAPACITY_EXHAUSTED` で関連する容量枠の観測が新しく、既知の将来リセットが揃う場合、既存の `next_action` に次の再確認時刻をJSTで表示する。複数枠が枯渇していればそのうち最も遅い時刻を使う。時刻は枯渇からの回復を保証しない。欠落・不明・失効時は時刻を表示せず、既存の理由を保持する。自動再試行・自動予約は行わない。
+
 容量観測の有効期間は5分。`AVAILABLE` / `DEGRADED` と既知の観測元が必要で、`UNKNOWN`・期限切れ・reset時刻到達では再観測を求める。既存 `recommend_provider` を再利用し、追加課金が必要／不明なら停止する。手動モードでCodexのquota自動取得や有料fallbackはない。
 
 | state | 次の操作 |
