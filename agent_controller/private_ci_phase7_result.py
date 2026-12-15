@@ -52,7 +52,7 @@ def _nonnegative_int(value: object) -> bool:
     return type(value) is int and value >= 0
 
 
-def _observation_reason_codes(
+def zero_residual_reason_codes(
     observation: object,
 ) -> tuple[str, ...]:
     if type(observation) is not ZeroResidualObservation:
@@ -111,7 +111,7 @@ def build_phase7_zero_residual_result(
     if not _digest(phase6_result_sha256):
         raise ValueError("Phase 7 Phase 6 result SHA-256 invalid")
 
-    reasons = _observation_reason_codes(observation)
+    reasons = zero_residual_reason_codes(observation)
     if reasons:
         raise ValueError(
             "Phase 7 zero-residual observation invalid: "
@@ -140,7 +140,7 @@ def phase7_result_reason_codes(
         reasons.append("PHASE7_RESULT_" + reason)
     if not _digest(evidence.phase6_result_sha256):
         reasons.append("PHASE7_RESULT_PHASE6_SHA_INVALID")
-    reasons.extend(_observation_reason_codes(evidence.observation))
+    reasons.extend(zero_residual_reason_codes(evidence.observation))
     if evidence.status != PHASE7_ZERO_RESIDUAL_STATUS:
         reasons.append("PHASE7_RESULT_STATUS_INVALID")
     return tuple(reasons)
