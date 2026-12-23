@@ -56,11 +56,70 @@ class GitHubReadbackTests(unittest.TestCase):
         self.assertIsNone(result.active_run_count)
 
     def test_bound_readback_lists_only_frozen_runner_and_active_pilot_runs(self):
-        self.runners = [dict(id=self.b.runner_id, name=self.b.runner_name, labels=[dict(name=PILOT_LABEL)])]
+        self.runners = [dict(id=self.b.runner_id, name=self.b.runner_name, busy=False, labels=[dict(name=PILOT_LABEL)])]
         self.runs = [dict(id=55, status="queued", workflow_id=44, event="workflow_dispatch")]
         result = observe_remote(self.fetch, binding=self.b)
         self.assertTrue(result.exact_target)
         self.assertEqual((result.matching_runner_id,result.active_run_count),(self.b.runner_id,1))
+
+    def test_bound_runner_must_be_idle_on_both_sweeps(self):
+        missing = object()
+        cases = (
+            ("busy-both", True, True),
+            ("missing", missing, missing),
+            ("false-looking-int", 0, 0),
+            ("false-looking-string", "false", "false"),
+            ("busy-first", True, False),
+            ("busy-second", False, True),
+        )
+        for label, first, second in cases:
+            with self.subTest(case=label):
+                sweeps = 0
+
+                def fetch(url):
+                    nonlocal sweeps
+                    if "/actions/runners?" not in url:
+                        return self.fetch(url)
+                    sweeps += 1
+                    busy = first if sweeps == 1 else second
+                    row = dict(id=self.b.runner_id, name=self.b.runner_name,
+                               labels=[dict(name=PILOT_LABEL)])
+                    if busy is not missing:
+                        row["busy"] = busy
+                    return dict(total_count=1, runners=[row])
+
+                with self.assertRaisesRegex(ValueError, "idle status is unproven"):
+                    observe_remote(fetch, binding=self.b)
+                # The second-sweep case must actually reach the second read.
+                self.assertEqual(sweeps, 2 if first is False else 1)
+
+    def test_bound_idle_runner_does_not_hold_on_unrelated_busy_runner(self):
+        self.runners = [
+            dict(id=self.b.runner_id, name=self.b.runner_name, busy=False,
+                 labels=[dict(name=PILOT_LABEL)]),
+            dict(id=80, name="fixture-unrelated", busy=True,
+                 labels=[dict(name="fixture-other")]),
+        ]
+        result = observe_remote(self.fetch, binding=self.b)
+        self.assertEqual((result.exact_target, result.matching_registrations,
+                          result.matching_runner_id, result.active_run_count),
+                         (True, 1, self.b.runner_id, 0))
+
+    def test_bound_absent_runner_remains_absent_not_busy(self):
+        result = observe_remote(self.fetch, binding=self.b)
+        self.assertEqual((result.exact_target, result.matching_registrations,
+                          result.matching_runner_id, result.active_run_count),
+                         (True, 0, None, 0))
+
+    def test_unbound_busy_runner_remains_inventory_only(self):
+        self.runners = [
+            dict(id=self.b.runner_id, name=self.b.runner_name, busy=True,
+                 labels=[dict(name=PILOT_LABEL)]),
+        ]
+        result = observe_remote(self.fetch)
+        self.assertEqual((result.status, result.exact_target,
+                          result.matching_registrations, result.active_run_count),
+                         ("INVENTORY_ONLY", False, 1, 0))
 
     def test_unexpected_eligible_runner_blocks(self):
         self.runners = [dict(id=80,name="another",labels=[dict(name=PILOT_LABEL)])]

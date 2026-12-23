@@ -112,7 +112,22 @@ def observe_remote(fetch: Callable[[str], object], *, binding=None) -> RemoteRea
 
     workflow = target_and_workflow()
     before = None if workflow is None else active_runs(workflow)
-    items = read_all_runner_items(lambda page: fetch(f"{root}/actions/runners?per_page=100&page={page}"))
+    def read_runner_page(page: int) -> object:
+        raw = fetch(f"{root}/actions/runners?per_page=100&page={page}")
+        # The runner inventory helper takes two independent sweeps but its
+        # fingerprint does not include busy. Prove idle on the bound identity
+        # on BOTH actual sweeps before trusting the pilot-workflow run count.
+        # This is an observation, not a lease against newly scheduled jobs.
+        if binding is not None and type(raw) is dict and type(raw.get("runners")) is list:
+            for row in raw["runners"]:
+                if (type(row) is dict
+                        and (row.get("id") == binding.runner_id
+                             or row.get("name") == binding.runner_name)
+                        and row.get("busy") is not False):
+                    raise ValueError("bound runner is busy or idle status is unproven")
+        return raw
+
+    items = read_all_runner_items(read_runner_page)
     matching = []
     for row in items:
         labels = {entry["name"] for entry in row["labels"]}
