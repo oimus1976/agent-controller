@@ -1,6 +1,8 @@
-import copy
 from datetime import datetime, timezone
+import json
 from pathlib import Path
+import re
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -61,91 +63,191 @@ class PublicationTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "unsupported name"):
                 update.files_for_upload(root)
 
-    def test_permission_change_stops_before_index_upload(self):
-        remote = "/home/test/www/dashboard"
-        def listing(*items):
-            return "\n".join(
-                [f"Remote working directory: {remote}"]
-                + [f"{mode} 1 owner group {size} Nov 18 12:00 {name}" for name, mode, size in items]
-            )
+    remote = "/home/test/www/dashboard"
+    relative = ["assets/test.js", "assets/shared.png", "index.html"]
+    old_index = b"<html>old</html>"
 
-        auth = ((".htaccess", "-rw-r--r--", 104), (".htpasswd", "-rw-r--r--", 64))
-        previous = update.mode_map(listing(*auth, ("index.html", "-rw-r--r--", 100)), remote)
-        with tempfile.TemporaryDirectory() as temp:
-            directory = Path(temp)
-            (directory / "assets").mkdir()
-            (directory / "assets" / "test.js").write_bytes(b"abc")
-            with patch.object(update, "sftp_commands", side_effect=[
-                "", listing(("test.js", "-rw-r--r--", 3)),
-                listing(), listing(*auth, ("assets", "drwx------", 512)),
-            ]) as sftp:
-                with self.assertRaisesRegex(RuntimeError, "before index publish"):
-                    update.publish_files({"sftp_dashboard_dir": remote}, directory,
-                                         ["assets/test.js", "index.html"], copy.deepcopy(previous))
-            commands = [command for call in sftp.call_args_list for command in call.args[2]]
-            self.assertEqual([command for command in commands if command.startswith("put")],
-                             ['put "assets/test.js" "assets/test.js"'])
+    def setUp(self):
+        scratch = self.enterContext(tempfile.TemporaryDirectory())
+        self.dist = Path(scratch)
+        self.config = {"sftp_dashboard_dir": self.remote}
+        (self.dist / "assets").mkdir()
+        (self.dist / "assets/test.js").write_bytes(b"new-js-complete")
+        (self.dist / "assets/shared.png").write_bytes(b"stable-image")
+        (self.dist / "index.html").write_bytes(b"<html>new</html>")
+        self.files = {"index.html": self.old_index, "assets/shared.png": b"stable-image"}
+        self.auth = {".htaccess": ("-rw-r--r--", "104"), ".htpasswd": ("-rw-r--r--", "64")}
+        self.dirs = {"assets": "drwxr-xr-x", "fixtures": "drwxr-xr-x"}
+        self.writes = []
+        self.reads = []
+        self.fault = None
+        self.atomic = True
+        self.drop_reads = 0
+        self.original = self.root_metadata()
+        self.enterContext(patch.object(update, "sftp_commands", side_effect=self.sftp))
+        self.enterContext(patch.object(update, "http_preflight"))
+        self.enterContext(patch.object(update, "http_check", side_effect=[(401, True), (200, False)]))
 
-    def _publish_directory(self, root):
-        directory = Path(root)
-        (directory / "assets").mkdir()
-        (directory / "assets" / "test.js").write_bytes(b"abc")
-        (directory / "index.html").write_bytes(b"<html></html>")
-        return directory
+    def root_metadata(self):
+        return {
+            **self.auth,
+            **{name: (mode, str(len(self.files))) for name, mode in self.dirs.items()},
+            **{name: ("-rw-r--r--", str(len(data))) for name, data in self.files.items() if "/" not in name},
+        }
 
-    def test_index_is_staged_then_renamed_never_overwritten(self):
-        remote = "/home/test/www/dashboard"
-        def listing(*items):
-            return "\n".join(
-                [f"Remote working directory: {remote}"]
-                + [f"{mode} 1 owner group {size} Nov 18 12:00 {name}" for name, mode, size in items]
-            )
+    def sftp(self, config, cwd, commands, *, require_atomic_rename=False):
+        if require_atomic_rename and not self.atomic:
+            raise RuntimeError("Server does not advertise atomic SFTP replacement")
+        out = [f"Remote working directory: {self.remote}"]
+        for command in commands:
+            if command.startswith("ls -la "):
+                folder = command[7:]
+                if folder == ".":
+                    values = self.root_metadata()
+                else:
+                    values = {
+                        name.removeprefix(folder): ("-rw-r--r--", str(len(data)))
+                        for name, data in self.files.items() if name.startswith(folder)
+                    }
+                out.extend(f"{mode} 1 owner group {size} Nov 18 12:00 {name}"
+                           for name, (mode, size) in values.items())
+                continue
+            verb, source, target = re.fullmatch(r'(put|get|rename) "([^"]+)" "([^"]+)"', command).groups()
+            if verb == "get":
+                self.reads.append(source)
+                if self.drop_reads:
+                    self.drop_reads -= 1
+                    raise subprocess.TimeoutExpired("fake read", 1)
+                if source not in self.files:
+                    raise RuntimeError("No file")
+                (cwd / target).write_bytes(self.files[source])
+                continue
+            self.writes.append((verb, source, target))
+            if verb == "put":
+                data = (cwd / source).read_bytes()
+                if self.fault == "partial" and source == "assets/test.js":
+                    self.files[target] = data[:4]
+                    raise RuntimeError("Interrupted stage")
+                self.files[target] = data
+                if self.fault == "mode" and source == "assets/test.js":
+                    self.dirs["assets"] = "drwx------"
+                if self.fault == "corrupt" and source == "index.html":
+                    self.files[target] = b"X" * len(data)
+            else:
+                self.files[target] = self.files.pop(source)
+                if self.fault == "lost-rename":
+                    raise RuntimeError("Lost acknowledgement")
+        return "\n".join(out)
 
-        auth = ((".htaccess", "-rw-r--r--", 104), (".htpasswd", "-rw-r--r--", 64))
-        dirs = (("assets", "drwxr-xr-x", 512), ("fixtures", "drwxr-xr-x", 512))
-        previous = update.mode_map(listing(*auth, ("index.html", "-rw-r--r--", 100), *dirs), remote)
-        with tempfile.TemporaryDirectory() as temp:
-            directory = self._publish_directory(temp)
-            with patch.object(update, "sftp_commands", side_effect=[
-                "", listing(("test.js", "-rw-r--r--", 3)), listing(),
-                listing(*auth, ("index.html", "-rw-r--r--", 100), *dirs),
-                listing(*auth, ("index.html", "-rw-r--r--", 100),
-                        ("index.html.uploading", "-rw-r--r--", 13), *dirs),
-                listing(*auth, ("index.html", "-rw-r--r--", 13), *dirs),
-            ]) as sftp, patch.object(update, "http_preflight"), \
-                    patch.object(update, "http_check", side_effect=[(401, True), (200, False)]):
-                update.publish_files({"sftp_dashboard_dir": remote}, directory,
-                                     ["assets/test.js", "index.html"], copy.deepcopy(previous))
-            commands = [command for call in sftp.call_args_list for command in call.args[2]]
-            self.assertIn('put "index.html" "index.html.uploading"', commands)
-            self.assertIn('rename "index.html.uploading" "index.html"', commands)
-            self.assertNotIn('put "index.html" "index.html"', commands)
+    def publish(self):
+        update.publish_files(self.config, self.dist, self.relative, self.original)
 
-    def test_staged_size_mismatch_stops_before_rename(self):
-        remote = "/home/test/www/dashboard"
-        def listing(*items):
-            return "\n".join(
-                [f"Remote working directory: {remote}"]
-                + [f"{mode} 1 owner group {size} Nov 18 12:00 {name}" for name, mode, size in items]
-            )
+    def test_atomic_publish_uses_only_staged_writes_and_index_last(self):
+        self.publish()
+        self.assertEqual(self.files["index.html"], b"<html>new</html>")
+        self.assertEqual(self.files["assets/shared.png"], b"stable-image")
+        self.assertEqual(self.files["assets/test.js"], b"new-js-complete")
+        self.assertEqual([(verb, dst) for verb, _, dst in self.writes if verb == "rename"],
+                         [("rename", "assets/test.js"), ("rename", "index.html")])
+        self.assertFalse(any(verb == "put" and src == dst for verb, src, dst in self.writes))
+        self.assertFalse(any(src == "assets/shared.png" for _, src, _ in self.writes))
 
-        auth = ((".htaccess", "-rw-r--r--", 104), (".htpasswd", "-rw-r--r--", 64))
-        dirs = (("assets", "drwxr-xr-x", 512), ("fixtures", "drwxr-xr-x", 512))
-        previous = update.mode_map(listing(*auth, ("index.html", "-rw-r--r--", 100), *dirs), remote)
-        with tempfile.TemporaryDirectory() as temp:
-            directory = self._publish_directory(temp)
-            with patch.object(update, "sftp_commands", side_effect=[
-                "", listing(("test.js", "-rw-r--r--", 3)), listing(),
-                listing(*auth, ("index.html", "-rw-r--r--", 100), *dirs),
-                listing(*auth, ("index.html", "-rw-r--r--", 100),
-                        ("index.html.uploading", "-rw-r--r--", 9), *dirs),
-            ]) as sftp:
-                with self.assertRaisesRegex(RuntimeError, "staged index size differs"):
-                    update.publish_files({"sftp_dashboard_dir": remote}, directory,
-                                         ["assets/test.js", "index.html"], copy.deepcopy(previous))
-            commands = [command for call in sftp.call_args_list for command in call.args[2]]
-            self.assertFalse(any(command.startswith("rename") for command in commands))
-            self.assertNotIn('put "index.html" "index.html"', commands)
+    def test_interrupted_asset_stage_preserves_old_index_and_asset(self):
+        self.fault = "partial"
+        with self.assertRaisesRegex(RuntimeError, "Remote content differs"):
+            self.publish()
+        self.assertEqual(self.files["index.html"], self.old_index)
+        self.assertEqual(self.files["assets/shared.png"], b"stable-image")
+        self.assertNotIn("assets/test.js", self.files)
+        self.assertEqual(len(self.writes), 1)
+
+    def test_conflicting_live_asset_stops_before_first_write(self):
+        self.files["assets/shared.png"] = b"prior-page-image"
+        self.original = self.root_metadata()
+        with self.assertRaisesRegex(RuntimeError, "manual reconciliation"):
+            self.publish()
+        self.assertEqual(self.files["assets/shared.png"], b"prior-page-image")
+        self.assertEqual(self.files["index.html"], self.old_index)
+        self.assertEqual(self.writes, [])
+
+    def test_permission_change_stops_before_index_rename(self):
+        self.fault = "mode"
+        with self.assertRaisesRegex(RuntimeError, "directory mode changed"):
+            self.publish()
+        self.assertFalse(any(verb == "rename" and dst == "index.html"
+                             for verb, _, dst in self.writes))
+        self.assertEqual(self.files["index.html"], self.old_index)
+
+    def test_equal_size_corrupt_index_never_renamed(self):
+        self.fault = "corrupt"
+        with self.assertRaisesRegex(RuntimeError, "Remote content differs"):
+            self.publish()
+        self.assertEqual(self.files["index.html"], self.old_index)
+        self.assertFalse(any(verb == "rename" and dst == "index.html"
+                             for verb, _, dst in self.writes))
+
+    def test_lost_rename_reply_is_read_back_without_duplicate_write(self):
+        self.fault = "lost-rename"
+        self.drop_reads = 2
+        self.publish()
+        self.assertEqual(self.reads.count("index.html"), 5)
+        self.assertEqual(len(self.writes), 4)
+        self.assertEqual(self.files["index.html"], b"<html>new</html>")
+
+    def test_unsupported_atomic_rename_never_writes(self):
+        self.atomic = False
+        with self.assertRaisesRegex(RuntimeError, "atomic SFTP"):
+            self.publish()
+        self.assertEqual(self.writes, [])
+
+
+class PublicationRecoveryMarkerTests(unittest.TestCase):
+    def test_interrupted_publish_preserves_marker_and_releases_lock(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        checkout = root / "dashboard"
+        state = root / "state"
+        path = checkout / update.OBS
+        path.parent.mkdir(parents=True)
+        old = document(observation("codex", 0.25))
+        fresh = document(observation("codex", 0.1))
+        path.write_text(json.dumps(old), encoding="utf-8")
+        config = {
+            "dashboard_dir": str(checkout), "state_dir": str(state),
+            "pnpm_command": ["fake-pnpm"], "collector_dir": str(root),
+        }
+
+        def git(directory, *args):
+            if args == ("status", "--porcelain"):
+                return "" if committed else "M " + update.OBS
+            if args in (("rev-parse", "HEAD^"),):
+                return "old"
+            if args == ("rev-parse", "HEAD"):
+                return "new" if committed else "old"
+            if args == ("commit", "--only", "-m", "data: refresh AI usage observations", "--", update.OBS):
+                committed.append(True)
+                return ""
+            if args[0] == "diff-tree":
+                return update.OBS
+            if args[0] == "ls-remote":
+                return "new\trefs/heads/main"
+            return ""
+
+        committed = []
+        with patch.object(update, "git", side_effect=git), \
+                patch.object(update, "current_main", return_value="old"), \
+                patch.object(update, "collect", return_value=(fresh, {"codex": NEW})), \
+                patch.object(update, "run", return_value=subprocess.CompletedProcess([], 0, "10.4.1", "")), \
+                patch.object(update, "files_for_upload", return_value=["assets/test.js", "index.html"]), \
+                patch.object(update, "http_preflight"), patch.object(update, "verify_server", return_value={}), \
+                patch.object(update, "publish_files", side_effect=RuntimeError("fake disconnection")) as publish:
+            with self.assertRaisesRegex(RuntimeError, "fake disconnection"):
+                update.perform(config, apply=True)
+            with self.assertRaisesRegex(RuntimeError, "Prior publication is unresolved"):
+                update.perform(config, apply=True)
+        publish.assert_called_once()
+        marker = json.loads((state / "publication-pending.json").read_text(encoding="utf-8"))
+        self.assertEqual(marker, {"commit": "new", "stage": "production_upload"})
+        self.assertFalse((state / "run.lock").exists())
 
 
 if __name__ == "__main__":

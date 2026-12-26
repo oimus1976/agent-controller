@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import sys
 import tempfile
 import urllib.error
 import urllib.request
+import uuid
 
 OBS = "client/src/data/ai-usage.observations.json"
 REPO = "https://github.com/oimus1976/life-dashboard.git"
@@ -24,10 +26,10 @@ BASIC_URL = "https://oimus.net/dashboard/"
 LOG = logging.getLogger(__name__)
 
 
-def run(argv, cwd, *, data=None, ok=(0,), env=None):
+def run(argv, cwd, *, data=None, ok=(0,), env=None, timeout=900):
     result = subprocess.run(
         argv, cwd=cwd, input=data, encoding="utf-8", errors="replace",
-        capture_output=True, timeout=900, env=env,
+        capture_output=True, timeout=timeout, env=env,
     )
     if result.returncode not in ok:
         # Diagnostics for the collector and transport can contain private paths.
@@ -178,14 +180,22 @@ def sftp_remote_path(config):
     return path
 
 
-def sftp_commands(config, directory, commands):
+def sftp_commands(config, directory, commands, *, require_atomic_rename=False):
     ssh_dir = Path(config["openssh_dir"])
-    return run([
-        str(ssh_dir / "sftp.exe"), "-oBatchMode=yes", "-oPreferredAuthentications=publickey",
+    result = run([
+        str(ssh_dir / "sftp.exe"), *(["-vv"] if require_atomic_rename else []),
+        "-oBatchMode=yes", "-oPreferredAuthentications=publickey",
         "-oIdentitiesOnly=yes", "-oIdentityAgent=none", "-oStrictHostKeyChecking=yes",
         "-oHostKeyAlgorithms=ssh-ed25519",
-        "-oConnectTimeout=12", "-i", config["sftp_key"], "-b", "-", config["sftp_target"],
-    ], directory, data="\n".join([f'cd "{sftp_remote_path(config)}"', "pwd", *commands, "bye"]) + "\n").stdout
+        "-oConnectTimeout=12", "-oServerAliveInterval=8", "-oServerAliveCountMax=2",
+        "-i", config["sftp_key"], "-b", "-", config["sftp_target"],
+    ], directory, data="\n".join([f'cd "{sftp_remote_path(config)}"', "pwd", *commands, "bye"]) + "\n",
+        timeout=60 if any(command.startswith("get ") for command in commands) else 120)
+    if require_atomic_rename and not re.search(
+        r'Server supports extension "posix-rename@openssh\.com" revision 1\b', result.stderr
+    ):
+        raise RuntimeError("Server does not advertise atomic SFTP replacement")
+    return result.stdout
 
 
 def mode_map(output, remote):
@@ -227,37 +237,98 @@ def verify_server(config, dist, relative):
     return root
 
 
+def digest_file(path):
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").digest()
+
+
+def sftp_read_digest(config, scratch, name):
+    # Retry reads only, each in a new connection and to a new local file.
+    # Never use a partially downloaded file or repeat an ambiguous write.
+    for _ in range(3):
+        local = "read-" + uuid.uuid4().hex
+        try:
+            sftp_commands(config, scratch, [f'get "{name}" "{local}"'])
+            return digest_file(scratch / local)
+        except (RuntimeError, OSError, subprocess.TimeoutExpired):
+            continue
+    raise RuntimeError(f"Could not verify remote bytes: {name}")
+
+
+def sftp_write_then_reconcile(config, dist, scratch, command, result_name, expected):
+    try:
+        sftp_commands(config, dist, [command])
+    except (RuntimeError, OSError, subprocess.TimeoutExpired):
+        # A dropped acknowledgement may be a successful server-side write.
+        # The read below, not a second write, decides whether to continue.
+        pass
+    if sftp_read_digest(config, scratch, result_name) != expected:
+        raise RuntimeError(f"Remote content differs: {result_name}")
+
+
 def publish_files(config, dist, relative, original):
     remote = sftp_remote_path(config)
-    # Individual puts preserve the already-verified 755 directories.
-    sftp_commands(config, dist, [f'put "{name}" "{name}"' for name in relative[:-1]])
-    for folder in ("assets", "fixtures"):
-        listing = mode_map(sftp_commands(config, dist, [f"ls -la {folder}/"]), remote)
-        for name in (value for value in relative if value.startswith(folder + "/")):
-            entry = listing.get(Path(name).name, ("", ""))
-            if not entry[0].startswith("-") or entry[1] != str((dist / name).stat().st_size):
-                raise RuntimeError(f"SFTP size mismatch: {name}")
-    current = mode_map(sftp_commands(config, dist, ["ls -la ."]), remote)
-    for folder in ("assets", "fixtures"):
-        if current.get(folder, ("", ""))[0] != "drwxr-xr-x":
-            raise RuntimeError(f"Remote {folder} mode changed before index publish")
-    if any(current.get(name) != original[name] for name in (".htaccess", ".htpasswd", "index.html")):
-        raise RuntimeError("Remote index or authentication metadata unexpectedly changed")
-    # Stage the index under a temporary name and swap it in with a server-side
-    # rename, so an interrupted upload can never leave the live index.html
-    # truncated or partially written.
-    staging = mode_map(sftp_commands(config, dist, ['put "index.html" "index.html.uploading"', "ls -la ."]), remote)
-    if staging.get("index.html.uploading", ("", ""))[1] != str((dist / "index.html").stat().st_size):
-        raise RuntimeError("Remote staged index size differs")
-    if staging.get("index.html") != current["index.html"]:
-        raise RuntimeError("Live index changed while staging its replacement")
-    final = mode_map(sftp_commands(config, dist, ['rename "index.html.uploading" "index.html"', "ls -la ."]), remote)
-    if final.get("index.html", ("", ""))[1] != str((dist / "index.html").stat().st_size):
-        raise RuntimeError("Remote index size differs")
-    if "index.html.uploading" in final:
-        raise RuntimeError("Staged index remains after rename")
-    if any(final.get(name) != current[name] for name in (".htaccess", ".htpasswd", "assets", "fixtures")):
-        raise RuntimeError("Protected metadata changed")
+    expected = {name: digest_file(dist / name) for name in relative}
+    preserve = (".htaccess", ".htpasswd")
+
+    def listing(folder="."):
+        return mode_map(sftp_commands(config, dist, [f"ls -la {folder}"]), remote)
+
+    def require_unchanged(current, names):
+        if any(current.get(folder, ("", ""))[0] != "drwxr-xr-x"
+               for folder in ("assets", "fixtures")):
+            raise RuntimeError("Remote directory mode changed")
+        if any(original.get(name) != current.get(name) for name in names):
+            raise RuntimeError("Remote protected metadata or index changed before publish")
+
+    def stage_replace(scratch, name, before_rename):
+        path = Path(name)
+        tmp = path.with_name(f"uploading-{uuid.uuid4().hex}-{path.name}").as_posix()
+        sftp_write_then_reconcile(config, dist, scratch, f'put "{name}" "{tmp}"', tmp, expected[name])
+        before_rename()
+        sftp_write_then_reconcile(config, dist, scratch, f'rename "{tmp}" "{name}"', name, expected[name])
+
+    root = mode_map(sftp_commands(config, dist, ["ls -la ."], require_atomic_rename=True), remote)
+    require_unchanged(root, (*preserve, "index.html"))
+    with tempfile.TemporaryDirectory(prefix="dashboard-readback-") as downloaded:
+        scratch = Path(downloaded)
+        prior_index = sftp_read_digest(config, scratch, "index.html")
+        folders = {folder: listing(folder + "/") for folder in ("assets", "fixtures")}
+        missing = []
+        for name in relative[:-1]:
+            folder, basename = name.split("/")
+            item = folders[folder].get(basename)
+            if item is None:
+                missing.append(name)
+            elif not item[0].startswith("-") or sftp_read_digest(config, scratch, name) != expected[name]:
+                # The old index can still refer to this name. Do not replace
+                # different bytes under a live asset URL on an unattended run.
+                raise RuntimeError(f"Existing asset differs; manual reconciliation required: {name}")
+
+        for name in missing:
+            folder, basename = name.split("/")
+
+            def require_absent():
+                require_unchanged(listing(), preserve)
+                if basename in listing(folder + "/"):
+                    raise RuntimeError("Asset appeared while staging its replacement")
+
+            stage_replace(scratch, name, require_absent)
+
+        def before_index():
+            require_unchanged(listing(), (*preserve, "index.html"))
+            if sftp_read_digest(config, scratch, "index.html") != prior_index:
+                raise RuntimeError("Live index contents changed before publish")
+            for asset in relative[:-1]:
+                if sftp_read_digest(config, scratch, asset) != expected[asset]:
+                    raise RuntimeError(f"Asset changed before index publish: {asset}")
+
+        if prior_index != expected["index.html"]:
+            stage_replace(scratch, "index.html", before_index)
+        else:
+            before_index()
+        require_unchanged(listing(), preserve)
+
     http_preflight()
     js = next(name for name in relative if name.startswith("assets/") and name.endswith(".js"))
     if http_check(BASIC_URL + js) != (401, True) or http_check("https://oimus.net/") != (200, False):
