@@ -131,6 +131,9 @@ def run(expected):
     """Elevated side: repeat every check, then call the one-shot exactly once."""
     root = Path(check.AUTHORITATIVE_EVIDENCE_ROOT)
     try:
+        # First, so that a state left by an earlier attempt is reported as such.
+        if next_record(root, expected) is None:
+            return EXIT_USED
         if list(check.inspect().values()) != ALL_PASS:
             return EXIT_CHANGED
         status, details = plan(elevated=True)

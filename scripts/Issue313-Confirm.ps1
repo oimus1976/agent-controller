@@ -128,6 +128,16 @@ function Set-Confirm313Outcome($Window, [string]$Code) {
     $Window.Controls['Close'].Enabled = $true
 }
 
+function New-Confirm313StartInfo($Launch) {
+    $info = [Diagnostics.ProcessStartInfo]::new()
+    $info.FileName = $Launch.FileName
+    $info.Arguments = $Launch.Arguments
+    $info.WorkingDirectory = [Environment]::SystemDirectory
+    $info.UseShellExecute = $true
+    $info.Verb = $Launch.Verb
+    return $info
+}
+
 function Start-Confirm313($Window) {
     $state = $Window.Controls['Plan'].Tag
     # One attempt per window, whatever the outcome.
@@ -140,11 +150,7 @@ function Start-Confirm313($Window) {
     $launch = Get-Confirm313Launch $state.Freeze
     $proc = [Diagnostics.Process]::new()
     try {
-        $proc.StartInfo.FileName = $launch.FileName
-        $proc.StartInfo.Arguments = $launch.Arguments
-        $proc.StartInfo.WorkingDirectory = [Environment]::SystemDirectory
-        $proc.StartInfo.UseShellExecute = $true
-        $proc.StartInfo.Verb = $launch.Verb
+        $proc.StartInfo = New-Confirm313StartInfo $launch
         [void]$proc.Start()
     } catch {
         $proc.Dispose()

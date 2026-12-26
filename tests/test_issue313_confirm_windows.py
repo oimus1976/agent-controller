@@ -246,6 +246,10 @@ $l = & $shippedLaunch $freeze
 Require ($l.Verb -ceq 'runas' -and $l.FileName -ceq 'C:\Program Files\Python312\python.exe') 'program'
 $entry = Join-Path (Split-Path $env:CONFIRM_ENTRY) 'issue313_confirm.py'
 Require ($l.Arguments -ceq ('-I -B "' + $entry + '" run ' + $freeze)) 'arguments'
+$s = New-Confirm313StartInfo $l
+Require ($s.Verb -ceq 'runas' -and $s.UseShellExecute) 'elevation is requested'
+Require ($s.FileName -ceq $l.FileName -and $s.Arguments -ceq $l.Arguments) 'command'
+Require ($s.WorkingDirectory -eq [Environment]::SystemDirectory) 'directory'
 """)
 
 

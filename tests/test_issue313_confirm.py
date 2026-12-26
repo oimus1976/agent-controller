@@ -5,6 +5,7 @@ import io
 import json
 from pathlib import Path, PureWindowsPath
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
@@ -109,6 +110,14 @@ class Relay(unittest.TestCase):
                 with self.subTest(field=field, value=value):
                     self.inspect.return_value = {**PASSING, field: value}
                     self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_unresolved_attempt_is_named_before_a_failed_check(self):
+        # A second window must not suggest reopening while an attempt is open.
+        self.one_shot.return_value = 3
+        self.assertEqual(confirm.main(["run", self.digest]), 3)
+        self.one_shot.reset_mock()
+        self.inspect.return_value = {**PASSING, "idle": "FAIL"}
+        self.assert_no_effect(confirm.EXIT_USED, records=1)
 
     def test_freeze_changed_after_display(self):
         self.write_freeze("3" * 40)
@@ -233,6 +242,17 @@ class Relay(unittest.TestCase):
         for args in ([], ["run"], ["run", "A" * 64], ["run", self.digest, "x"], ["other", self.digest]):
             self.assertEqual(confirm.main(args), confirm.EXIT_CHANGED)
         self.one_shot.assert_not_called()
+
+
+class Entry(unittest.TestCase):
+    def test_script_starts_isolated_outside_the_tree(self):
+        # Malformed arguments return before any host or evidence access.
+        with tempfile.TemporaryDirectory() as folder:
+            result = subprocess.run(
+                [sys.executable, "-I", "-B", confirm.__file__, "malformed"],
+                cwd=folder, capture_output=True, timeout=60,
+            )
+        self.assertEqual((result.returncode, result.stderr), (confirm.EXIT_CHANGED, b""))
 
 
 class ElevationPolicy(unittest.TestCase):
