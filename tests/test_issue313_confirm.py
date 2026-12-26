@@ -1,0 +1,193 @@
+"""Stage 3B relay with synthetic state. No elevation, logon or real evidence root."""
+from contextlib import redirect_stdout
+import hashlib
+import io
+import json
+from pathlib import Path, PureWindowsPath
+import subprocess
+import tempfile
+import unittest
+from unittest.mock import MagicMock, patch
+
+from agent_controller.private_ci_pilot_identity import (
+    build_fresh_pilot_identity_freeze, pilot_identity_freeze_bytes,
+)
+from scripts import issue313_confirm as confirm
+
+check = confirm.check
+MAIN = "a" * 40
+TREE = r"C:\Fixture"
+PASSING = dict(zip(check.FIELDS, confirm.ALL_PASS))
+
+
+class Relay(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.root = Path(folder.name).resolve()
+        self.digest = self.write_freeze("1" * 40)
+        self.head, self.changes, self.git_code = MAIN, "", 0
+        self.elevated = True
+        self.addCleanup(patch.stopall)
+        for mock in (
+            patch.object(check, "AUTHORITATIVE_EVIDENCE_ROOT", str(self.root)),
+            patch.object(check, "ROOT", PureWindowsPath(TREE)),
+            patch.object(check, "_run", side_effect=self.git),
+            patch.object(confirm, "is_elevated", side_effect=lambda: self.elevated),
+            patch("subprocess.Popen", side_effect=AssertionError("unexpected process")),
+        ):
+            mock.start()
+        self.uac = patch.object(confirm, "uac_prompts", return_value=True).start()
+        self.inspect = patch.object(check, "inspect", return_value=dict(PASSING)).start()
+        self.one_shot = patch.object(confirm.one_shot, "run", return_value=0).start()
+
+    def write_freeze(self, target):
+        raw = pilot_identity_freeze_bytes(build_fresh_pilot_identity_freeze(
+            repository="example/demo", pull_request_number=4, target_sha=target,
+            workflow_sha="2" * 40, workflow_path=".github/workflows/demo.yml",
+            nonce="0123456789abcdef", controller_main_sha=MAIN, controller_tree=TREE,
+        ))
+        (self.root / check.FREEZE).write_bytes(raw)
+        return hashlib.sha256(raw).hexdigest()
+
+    def git(self, *args):
+        self.assertEqual(args[:2], (check.GIT, "--no-optional-locks"))
+        self.assertIn(args[2], ("rev-parse", "status"))
+        output = self.head + "\n" if args[2] == "rev-parse" else self.changes
+        return subprocess.CompletedProcess(args, self.git_code, output, "")
+
+    def shown(self, *args):
+        self.elevated = False
+        try:
+            with redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(confirm.main(list(args)), 0)
+        finally:
+            self.elevated = True
+        return out.getvalue()
+
+    def status(self):
+        return json.loads(self.shown("plan").removeprefix("PLAN313/1 "))["status"]
+
+    def record_texts(self):
+        return [p.read_text(encoding="latin-1") for p in sorted(self.root.glob("issue313-run-*"))]
+
+    def assert_no_effect(self, code, records=0):
+        self.assertEqual(confirm.main(["run", self.digest]), code)
+        self.one_shot.assert_not_called()
+        self.assertEqual(len(self.record_texts()), records)
+
+    def test_plan_shows_target_and_writes_nothing(self):
+        before = sorted(self.root.iterdir())
+        answer = json.loads(self.shown("plan").removeprefix("PLAN313/1 "))
+        self.assertEqual(answer, {"status": "READY", "repository": "example/demo", "pr": 4,
+                                  "target": "1" * 40, "freeze": self.digest})
+        self.assertEqual(sorted(self.root.iterdir()), before)
+        self.one_shot.assert_not_called()
+
+    def test_run_calls_the_existing_one_shot_once_and_records(self):
+        def effect(digest, *, preflight_only):
+            # The claim must exist before any effect.
+            self.assertEqual((digest, preflight_only), (self.digest, False))
+            self.assertEqual(self.record_texts(), [f"RUN313/1 {self.digest}\n"])
+            self.assertEqual(self.status(), "USED")
+            (self.root / check.SLOT).write_bytes(b"fixture")
+            return 0
+
+        self.one_shot.side_effect = effect
+        self.assertEqual(confirm.main(["run", self.digest]), 0)
+        self.one_shot.assert_called_once()
+        self.assertEqual(self.record_texts(), [f"RUN313/1 {self.digest}\nRESULT 0\n"])
+        self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 YES\n")
+        (self.root / check.SLOT).unlink()
+        self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+
+    def test_any_check_not_passing_stops(self):
+        for field in check.FIELDS[:-1]:
+            for value in ("FAIL", "UNKNOWN", "SKIP", "MISSING"):
+                with self.subTest(field=field, value=value):
+                    self.inspect.return_value = {**PASSING, field: value}
+                    self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_freeze_changed_after_display(self):
+        self.write_freeze("3" * 40)
+        self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_tree_drift_or_unreadable_git(self):
+        for name, value in (("head", "b" * 40), ("changes", "?? extra.py\n"), ("git_code", 1)):
+            with self.subTest(name), patch.object(self, name, value):
+                self.assertEqual(self.status(), "UNKNOWN" if name == "git_code" else "TREE")
+                self.assert_no_effect(confirm.EXIT_CHANGED)
+        with patch.object(check, "ROOT", PureWindowsPath(r"C:\Other")):
+            self.assertEqual(self.status(), "TREE")
+            self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_elevation_must_be_asked(self):
+        # A window that is already elevated would never show the prompt.
+        self.assertEqual(confirm.plan(elevated=False), ("UAC", {}))
+        self.elevated = False
+        self.assert_no_effect(confirm.EXIT_CHANGED)
+        self.elevated = True
+        self.uac.return_value = False
+        self.assertEqual(self.status(), "UAC")
+        self.assert_no_effect(confirm.EXIT_CHANGED)
+        self.uac.side_effect = FileNotFoundError
+        self.assertEqual(self.status(), "UNKNOWN")
+        self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_only_a_verified_block_allows_another_attempt(self):
+        self.one_shot.return_value = 2
+        self.assertEqual(confirm.main(["run", self.digest]), 2)
+        self.assertEqual(self.status(), "READY")
+        self.one_shot.return_value = 3
+        self.assertEqual(confirm.main(["run", self.digest]), 3)
+        self.assertEqual(self.status(), "USED")
+        self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+        self.one_shot.reset_mock()
+        self.assert_no_effect(confirm.EXIT_USED, records=2)
+        self.assertEqual([t.splitlines()[-1] for t in self.record_texts()], ["RESULT 2", "RESULT 3"])
+
+    def test_interrupted_or_damaged_record_blocks(self):
+        self.one_shot.side_effect = KeyboardInterrupt
+        with self.assertRaises(KeyboardInterrupt):
+            confirm.main(["run", self.digest])
+        self.one_shot.reset_mock(side_effect=True)
+        self.assertEqual(self.status(), "USED")
+        self.assert_no_effect(confirm.EXIT_USED, records=1)
+        record = next(self.root.glob("issue313-run-*"))
+        for raw in (b"", b"RESULT 2\n", record.read_bytes() + b"RESULT 2\nRESULT 2\n"):
+            record.write_bytes(raw)
+            self.assertEqual(self.status(), "USED")
+        record.write_bytes(b"\xff")
+        self.assertEqual(self.status(), "UNKNOWN")
+        self.assert_no_effect(confirm.EXIT_CHANGED, records=1)
+
+    def test_simultaneous_claim_loses(self):
+        with patch.object(confirm, "write_exclusive", side_effect=FileExistsError):
+            self.assert_no_effect(confirm.EXIT_USED)
+
+    def test_claim_cannot_be_written(self):
+        with patch.object(confirm, "write_exclusive", side_effect=PermissionError):
+            self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_malformed_arguments(self):
+        for args in ([], ["run"], ["run", "A" * 64], ["run", self.digest, "x"], ["other", self.digest]):
+            self.assertEqual(confirm.main(args), confirm.EXIT_CHANGED)
+        self.one_shot.assert_not_called()
+
+
+class ElevationPolicy(unittest.TestCase):
+    def test_silent_or_unprotected_elevation_is_rejected(self):
+        values = {}
+        registry = MagicMock()
+        registry.QueryValueEx.side_effect = lambda _key, name: (values[name], 4)
+        for enabled, secure, consent, expected in (
+            (1, 1, 5, True), (1, 1, 2, True), (1, 1, 0, False), (1, 0, 5, False), (0, 1, 5, False),
+        ):
+            values.update(EnableLUA=enabled, PromptOnSecureDesktop=secure,
+                          ConsentPromptBehaviorAdmin=consent)
+            with patch.dict("sys.modules", winreg=registry):
+                self.assertIs(confirm.uac_prompts(), expected)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -89,18 +89,23 @@ def slot_free(root):
     return False
 
 
-def binding_status(root):
+def read_freeze(root):
     path = root / FREEZE
-    try:
-        info = checked_stat(path)
-    except FileNotFoundError:
-        return "MISSING"
+    info = checked_stat(path)
     if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 65536:
         raise ValueError("unreadable freeze")
     with path.open("rb") as source:
         raw = source.read(65537)
     if len(raw) != info.st_size:
         raise ValueError("freeze changed")
+    return raw
+
+
+def binding_status(root):
+    try:
+        raw = read_freeze(root)
+    except FileNotFoundError:
+        return "MISSING"
     freeze = parse_pilot_identity_freeze_bytes(raw)
     revision = _run(GIT, "--no-optional-locks", "rev-parse", "--verify", "refs/heads/main")
     sha = revision.stdout.strip()
