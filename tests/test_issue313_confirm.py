@@ -165,6 +165,46 @@ class Relay(unittest.TestCase):
         with patch.object(confirm, "write_exclusive", side_effect=FileExistsError):
             self.assert_no_effect(confirm.EXIT_USED)
 
+    def test_attempt_claimed_after_the_plan_check(self):
+        original = confirm.plan
+
+        def plan_then_other_attempt(**kwargs):
+            answer = original(**kwargs)
+            (self.root / f"issue313-run-{self.digest[:16]}-01.txt").write_text(
+                f"RUN313/1 {self.digest}\n", newline="\n")
+            return answer
+
+        with patch.object(confirm, "plan", side_effect=plan_then_other_attempt):
+            self.assert_no_effect(confirm.EXIT_USED, records=1)
+
+    def test_missing_or_stray_record_blocks(self):
+        prefix = f"issue313-run-{self.digest[:16]}-"
+        blocked = f"RUN313/1 {self.digest}\nRESULT 2\n"
+        for name in ("02.txt", "03.txt", "01.bak"):
+            with self.subTest(name):
+                path = self.root / (prefix + name)
+                path.write_text(blocked, newline="\n")
+                self.assertEqual(self.status(), "USED")
+                self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+                self.assert_no_effect(confirm.EXIT_USED, records=1)
+                path.unlink()
+
+    def test_block_with_a_saved_result_is_uncertain(self):
+        def saved_then_failed(*_args, **_kwargs):
+            (self.root / check.SLOT).write_bytes(b"fixture")
+            return 2
+
+        self.one_shot.side_effect = saved_then_failed
+        self.assertEqual(confirm.main(["run", self.digest]), confirm.EXIT_UNCERTAIN)
+        self.assertEqual(self.status(), "USED")
+        self.assertEqual(self.record_texts(), [f"RUN313/1 {self.digest}\nRESULT 1\n"])
+
+    def test_block_with_an_unreadable_slot_is_uncertain(self):
+        self.one_shot.return_value = 2
+        with patch.object(check, "slot_free", side_effect=PermissionError):
+            self.assertEqual(confirm.main(["run", self.digest]), confirm.EXIT_UNCERTAIN)
+        self.assertEqual(self.status(), "USED")
+
     def test_claim_cannot_be_written(self):
         with patch.object(confirm, "write_exclusive", side_effect=PermissionError):
             self.assert_no_effect(confirm.EXIT_CHANGED)

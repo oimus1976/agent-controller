@@ -23,6 +23,7 @@ from scripts import collect_private_ci_phase0_with_target_hold as one_shot
 from scripts import issue313_readonly as check
 
 # 0, 2, 3 and 4 are the #316 exit codes and pass through unchanged.
+EXIT_UNCERTAIN = 1
 EXIT_CHANGED = 10
 EXIT_USED = 11
 ALL_PASS = ["PASS"] * 7 + ["SKIP"]
@@ -65,15 +66,28 @@ def _header(digest):
 
 
 def records(root, digest):
-    """Contents of every attempt for this freeze, and the next free path."""
+    """Contents of every attempt for this freeze, or None if one is missing."""
+    prefix = f"issue313-run-{digest[:16]}-"
+    names = sorted(path.name for path in root.iterdir() if path.name.startswith(prefix))
+    if names != [f"{prefix}{number:02}.txt" for number in range(1, len(names) + 1)]:
+        return None
     found = []
-    while True:
-        path = root / f"issue313-run-{digest[:16]}-{len(found) + 1:02}.txt"
-        try:
-            check.checked_stat(path)
-        except FileNotFoundError:
-            return found, path
-        found.append(path.read_text(encoding="ascii"))
+    for name in names:
+        check.checked_stat(root / name)
+        found.append((root / name).read_text(encoding="ascii"))
+    return found
+
+
+def next_record(root, digest):
+    """Path for one new attempt, or None while an earlier one is unresolved.
+
+    Only a verified #316 BLOCKED (2) leaves nothing to resolve. A running,
+    interrupted, uncertain or successful attempt keeps this freeze closed.
+    """
+    found = records(root, digest)
+    if found is None or any(text != _header(digest) + "RESULT 2\n" for text in found):
+        return None
+    return root / f"issue313-run-{digest[:16]}-{len(found) + 1:02}.txt"
 
 
 def plan(*, elevated):
@@ -87,9 +101,7 @@ def plan(*, elevated):
     if not tree_matches(freeze):
         return "TREE", {}
     digest = hashlib.sha256(raw).hexdigest()
-    # Only a verified #316 BLOCKED (2) leaves nothing to resolve. A running,
-    # interrupted, uncertain or successful attempt keeps this freeze closed.
-    if any(text != _header(digest) + "RESULT 2\n" for text in records(root, digest)[0]):
+    if next_record(root, digest) is None:
         return "USED", {}
     return "READY", {
         "repository": freeze.repository,
@@ -110,13 +122,25 @@ def run(expected):
             return EXIT_USED
         if status != "READY" or details["freeze"] != expected:
             return EXIT_CHANGED
-        record = records(root, expected)[1]
+        # Judge the records again together with the name to claim, so that an
+        # attempt that started after plan() either blocks here or wins the name.
+        record = next_record(root, expected)
+        if record is None:
+            return EXIT_USED
         write_exclusive(record, _header(expected).encode("ascii"))
     except FileExistsError:
         return EXIT_USED
     except READ_ERRORS:
         return EXIT_CHANGED
     code = one_shot.run(expected, preflight_only=False)
+    if code == one_shot.EXIT_BLOCKED:
+        # #316 also returns this if it fails after saving, e.g. on a full disk.
+        try:
+            unsaved = check.slot_free(root)
+        except READ_ERRORS:
+            unsaved = False
+        if not unsaved:
+            code = EXIT_UNCERTAIN
     with record.open("ab") as target:
         target.write(f"RESULT {code}\n".encode("ascii"))
         target.flush()
@@ -126,7 +150,7 @@ def run(expected):
 
 def saved(expected):
     root = Path(check.AUTHORITATIVE_EVIDENCE_ROOT)
-    found = records(root, expected)[0]
+    found = records(root, expected)
     return (bool(found) and found[-1] == _header(expected) + "RESULT 0\n"
             and not check.slot_free(root))
 
