@@ -4,6 +4,13 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 このファイルは commit log の代替ではない。細かな実装差分は Git 履歴を正とし、ここでは「何を目指し、何が変わり、どの安全境界を維持したか」を Phase 単位で残す。
 
+## 2026-12-26 — 条件を満たしたPRのReady化とmergeをAIに認める（Issue #352、Draft）
+
+- 本人決定により ADR #90 を限定改定する。本人が依頼したworkstreamで、最新HEADの全CI成功、同じHEADのcanonicalレビュー `CLEAN`（実装担当と別）、全スレッド解決、確認済みHEADを指定したmergeを全て満たす場合だけ、AIがReady化・mergeしてよい。条件と例外の正本は [規則§2](docs/governance/rules.md)。
+- HEADで修正を確認できた指摘スレッドはAIが解決してよい。未修正・見送りの指摘は人間に残す。
+- AIの権限規則、CI設定、認証・承認・レビュー判定を変えるPRのReady化・mergeと、release、deploy、公開設定、認証情報、課金、破壊的操作、実機操作などのLEVEL 3はhuman-finalのまま。
+- Controllerにmerge機能、auto-merge、承認機構は追加しない。独立レビューはbranch protectionでは強制されず、規則の遵守に依存する。
+
 ## 2026-12-15 — 非公開Windows CIの後片付け試験（Issue #229、Draft）
 
 - 実機やGitHubに触れず、証拠保全から停止・登録解除・残留確認までの順序を試験する。解除の読戻しが不明な場合は作業環境を処分せず、再起動後も同じ試行を再実行しない。本番用の入力・操作・証拠発行には接続しない。

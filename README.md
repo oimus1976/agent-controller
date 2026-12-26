@@ -6,13 +6,13 @@ Agent Controller is an experimental, safety-first controller for coordinating bo
 
 ## Status
 
-This project is under active development. Repository visibility, release, deployment, Ready-for-review transitions, and merge authority remain human-controlled where the project governance requires them.
+This project is under active development. Repository visibility, release, and deployment remain human-controlled. Workers may mark a PR Ready and merge it only under the conditions in [rules §2](docs/governance/rules.md).
 
 The repository is currently undergoing a public-readiness audit. See [`docs/PUBLIC_REPOSITORY_READINESS.md`](docs/PUBLIC_REPOSITORY_READINESS.md) for the publication gate and evidence requirements.
 
 ## Validation
 
-Draft PRを1操作ずつ進める入口は [`advance-pr` 操作手順](docs/operations/advance-pr.md) を参照してください。CI・独立レビュー・修正要求を既存機能で進め、Ready/mergeは人間の判断で止まります。
+Draft PRを1操作ずつ進める入口は [`advance-pr` 操作手順](docs/operations/advance-pr.md) を参照してください。CI・独立レビュー・修正要求を既存機能で進め、Ready/mergeの手前で止まり、続きは [規則§2](docs/governance/rules.md) の条件に従います。
 
 The deterministic test suite uses Python 3.12. Install the pinned runtime/test dependencies first:
 

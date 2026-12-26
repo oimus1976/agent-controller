@@ -1,6 +1,6 @@
 # Review record
 
-Every PR states who implemented it and who reviewed it, so that review independence can be judged at the human Ready gate ([ADR #199](https://github.com/oimus1976/agent-controller/issues/199), `ai-dev-starter` BASELINE §9).
+Every PR states who implemented it and who reviewed it, so that review independence can be judged before Ready and merge ([ADR #199](https://github.com/oimus1976/agent-controller/issues/199), `ai-dev-starter` BASELINE §9).
 
 ## Independence levels
 

@@ -66,4 +66,4 @@ This MVP does not add:
 - project-management UI;
 - Ready/merge/release/deploy authority.
 
-Ready and merge remain human-final under ADR #90.
+Ready and merge follow [rules §2](governance/rules.md).

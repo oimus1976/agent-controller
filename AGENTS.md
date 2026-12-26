@@ -19,7 +19,8 @@ Then re-read every mutable fact you will rely on from GitHub or CI: PR state, ex
 Each rule links to the record that owns it.
 
 - **Evidence authority.** Agent, provider, and chat statements are claims until verified. Raw review-surface reads are advisory; only canonical `inspect-pr` owns review state ([#1](https://github.com/oimus1976/agent-controller/issues/1), [#194](https://github.com/oimus1976/agent-controller/issues/194)).
-- **Human-final.** Ready, merge, and every LEVEL 3 effect are human actions. Prepare and verify them; never perform or infer them ([ADR #90](https://github.com/oimus1976/agent-controller/issues/90)).
+- **Ready and merge.** A worker may mark a PR Ready or merge it only when every condition in [rules §2](docs/governance/rules.md) holds for the exact head. If one fails or cannot be read, stop and ask the human ([#352](https://github.com/oimus1976/agent-controller/issues/352)).
+- **Human-final.** Every LEVEL 3 effect stays a human action, and so do Ready and merge for a PR that changes what workers may do. Prepare and verify them; never perform or infer them ([ADR #90](https://github.com/oimus1976/agent-controller/issues/90)).
 - **Independent review.** The implementing worker is not the sole reviewer of its own work. Self-review is L0 and never counts as independent review. Review binds to an exact head, and every remediation needs a fresh-head rereview ([ADR #199](https://github.com/oimus1976/agent-controller/issues/199)).
 - **No duplicate implementation.** While a completed Codex task still offers its `View Task → Update branch` handoff, do not reimplement it. Fall back only after that apply is shown to be absent or failed ([#200](https://github.com/oimus1976/agent-controller/issues/200)).
 - **Live and owner-machine effects** need a separate explicit human authorization for the exact plan. Consumed authority is never reused ([#216](https://github.com/oimus1976/agent-controller/issues/216), [#195](https://github.com/oimus1976/agent-controller/issues/195)).
@@ -32,7 +33,7 @@ At the end of a session, at a stop for a human decision, or when handing work to
 
 1. Post a checkpoint on the workstream Issue using [`docs/governance/checkpoint-template.md`](docs/governance/checkpoint-template.md).
 2. If the set of workstreams, the main line, or a standing policy changed, update [`PROJECT_STATUS.md`](PROJECT_STATUS.md) in the same PR.
-3. After a human merge, run the post-merge local closeout in [`docs/governance/post-merge-closeout.md`](docs/governance/post-merge-closeout.md).
+3. After a merge, run the post-merge local closeout in [`docs/governance/post-merge-closeout.md`](docs/governance/post-merge-closeout.md).
 
 ## Starting from a chat assistant
 

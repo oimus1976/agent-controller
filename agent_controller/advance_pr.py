@@ -448,7 +448,7 @@ def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply
     if _safe_scope_status(inspection, scope_policy) != "SATISFIED":
         return finish("STOP_SCOPE", "SCOPE_NOT_SATISFIED", "Check this PR's changed files against the Issue scope.")
     if canonical.verdict == "CLEAN":
-        return finish("HUMAN_GATE_READY", "EXACT_HEAD_CI_AND_REVIEW_CLEAN", f"Human: decide whether to mark {result['pr_url']} Ready for review.")
+        return finish("HUMAN_GATE_READY", "EXACT_HEAD_CI_AND_REVIEW_CLEAN", f"Apply docs/governance/rules.md section 2 to {result['pr_url']}: mark Ready only if every condition holds; otherwise the human decides.")
     if canonical.verdict in {"PENDING", "UNCERTAIN"}:
         return finish("WAIT_CURRENT_HEAD_REVIEW" if canonical.verdict == "PENDING" else "STOP_REVIEW_EVIDENCE",
                       "CURRENT_HEAD_REVIEW_" + canonical.verdict, "Rerun advance-pr after the current-head review completes.")
