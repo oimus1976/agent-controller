@@ -1,6 +1,6 @@
 """On-demand Draft advancement; existing primitives own all provider mutations."""
 import copy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import math
 import re
@@ -32,6 +32,8 @@ from .review_evidence import canonical_review_from_mapping
 _REMEDIATION = re.compile(
     r"<!-- agent-controller:codex-remediation-request source_head=([0-9a-f]{40}) -->"
 )
+
+_CAPACITY_VALIDITY_SECONDS = 300
 
 _CAPACITY_FAILURE_REASONS = frozenset({
     "PAID_USAGE_NOT_AUTHORIZED",
@@ -75,7 +77,7 @@ def _evaluate_observations(
         return "PAID_USAGE_NOT_AUTHORIZED"
     if not observations:
         return "CAPACITY_REOBSERVATION_REQUIRED"
-    if observed_monotonic is not None and (time.monotonic() - observed_monotonic) >= 300:
+    if observed_monotonic is not None and (time.monotonic() - observed_monotonic) >= _CAPACITY_VALIDITY_SECONDS:
         return "CAPACITY_REOBSERVATION_REQUIRED"
     try:
         decision_at = _utc_now_iso()
@@ -90,7 +92,7 @@ def _evaluate_observations(
                 controller_task_id=target, workstream_id=target, operation_id=target,
                 operation_version="1", decision_at=decision_at,
                 candidates=[ProviderCandidate("codex", True)],
-                capacity_observations=[observation], max_observation_validity_seconds=300,
+                capacity_observations=[observation], max_observation_validity_seconds=_CAPACITY_VALIDITY_SECONDS,
             )
             if recommendation.deferred:
                 return recommendation.deferred[0].reason.value
@@ -133,6 +135,41 @@ def _make_capacity_gate(
             require_reset_at=require_reset_at,
         )
 
+    def exhausted_recheck_at():
+        # Display-only: do not infer a usable provider from any reset timestamp.
+        if observed_monotonic is not None and (time.monotonic() - observed_monotonic) >= _CAPACITY_VALIDITY_SECONDS:
+            return None
+        try:
+            now = _parse_aware_iso8601("decision_at", _utc_now_iso())
+            exhausted_resets = []
+            for observation in observations:
+                observed_at = _parse_aware_iso8601("observed_at", observation.observed_at)
+                reset_at = _parse_aware_iso8601("reset_at", observation.reset_at)
+                if (
+                    observation.provider != "codex"
+                    or observation.source == CapacityObservationSource.UNKNOWN
+                    or not timedelta(0) <= now - observed_at < timedelta(seconds=_CAPACITY_VALIDITY_SECONDS)
+                    or reset_at <= now
+                    or observation.availability not in {
+                        ProviderAvailability.AVAILABLE,
+                        ProviderAvailability.DEGRADED,
+                        ProviderAvailability.EXHAUSTED,
+                    }
+                ):
+                    return None
+                if observation.availability == ProviderAvailability.EXHAUSTED:
+                    exhausted_resets.append(reset_at)
+            if exhausted_resets:
+                recheck = max(exhausted_resets).astimezone(timezone(timedelta(hours=9)))
+                if recheck.microsecond:
+                    # Do not display a time before the reset boundary.
+                    recheck = recheck.replace(microsecond=0) + timedelta(seconds=1)
+                return recheck
+        except (KeyError, ValueError, TypeError, OverflowError):
+            return None
+        return None
+
+    gate.exhausted_recheck_at = exhausted_recheck_at
     return gate
 
 
@@ -467,6 +504,17 @@ def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply
         if live_capacity
         else "Observe Codex capacity/cost and update advance_pr policy; no paid fallback."
     )
+    def wait_capacity(reason):
+        action = capacity_action
+        if reason == "CAPACITY_EXHAUSTED" and capacity_gate is not None:
+            recheck = capacity_gate.exhausted_recheck_at()
+            if recheck is not None:
+                action += (
+                    f" Next recheck: {recheck:%Y-%m-%d %H:%M:%S} JST; "
+                    "capacity recovery is unconfirmed until freshly observed."
+                )
+        return finish("WAIT_CAPACITY", reason, action)
+
     target = f"{full_repo}#{pr_number}"
     if live_capacity:
         if step_deadline is not None:
@@ -486,7 +534,7 @@ def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply
     else:
         reason, capacity_gate = _manual_capacity_gate(policy, config, target)
     if reason:
-        return finish("WAIT_CAPACITY", reason, capacity_action)
+        return wait_capacity(reason)
     if not apply:
         return finish(state, "DRY_RUN", "Rerun the same advance-pr command with --apply.")
     # A policy edit during capacity observation must not reuse our old capacity
@@ -496,7 +544,7 @@ def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply
         return finish("STOP_POLICY", "POLICY_CHANGED", "Rerun advance-pr with the current policy.")
     reason = capacity_gate(current_policy)
     if reason:
-        return finish("WAIT_CAPACITY", reason, capacity_action)
+        return wait_capacity(reason)
 
     def final_gate(final_policy):
         if step_deadline is not None and time.monotonic() >= step_deadline:
@@ -534,7 +582,7 @@ def _advance_pr_step(*, owner, repo, pr_number, policy_path, scope_policy, apply
         if not execution.get("mutation_attempted"):
             failure = execution.get("failure_reason")
             if failure in _CAPACITY_FAILURE_REASONS:
-                return finish("WAIT_CAPACITY", failure, capacity_action)
+                return wait_capacity(failure)
             if failure in {"POLICY_CHANGED", "POLICY_CHANGED_BEFORE_MUTATION"}:
                 return finish("STOP_POLICY", "POLICY_CHANGED", "Rerun advance-pr with the current policy.")
         return finish("STOP_PROVIDER", execution.get("failure_reason"), "Inspect the request result before retrying.")

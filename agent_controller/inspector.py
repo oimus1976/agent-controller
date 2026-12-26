@@ -2,6 +2,7 @@ import fnmatch
 import json
 import math
 import os
+import re
 import urllib.error
 import urllib.request
 
@@ -346,11 +347,70 @@ def _surface_status(surface, error=None):
     )
 
 
+_CODEX_SUMMARY_MARKER = "<!-- codex-pull-request-review-summary -->"
+_CODEX_STATE_PREFIX = "<!-- codex-review-state:"
+_CODEX_STATE_KEYS = {"commit_sha", "status", "has_any_findings", "has_unresolved_findings"}
+
+
+def _unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate key")
+        result[key] = value
+    return result
+
+
+def _codex_summary_state(body, head_sha):
+    """Read only the versioned top-level connector summary, never its prose."""
+    if body.count(_CODEX_SUMMARY_MARKER) != 1 or body.count(_CODEX_STATE_PREFIX) != 1:
+        raise ValueError("ambiguous summary")
+    first, _, rest = body.lstrip().partition("\n")
+    line = rest.splitlines()[0] if rest.splitlines() else ""
+    marker = re.fullmatch(r"<!-- codex-review-state:v1 (.+) -->", line)
+    if first.rstrip() != _CODEX_SUMMARY_MARKER or marker is None or len(line) > 8192:
+        raise ValueError("unknown summary format")
+    data = json.loads(marker[1], object_pairs_hook=_unique_json_object)
+    if not isinstance(data, dict) or data.keys() != {"code_review", "security_review"}:
+        raise ValueError("unknown review lanes")
+    for lane in data.values():
+        if not isinstance(lane, dict) or lane.keys() != _CODEX_STATE_KEYS:
+            raise ValueError("malformed review lane")
+        sha, status = lane["commit_sha"], lane["status"]
+        any_findings, unresolved = lane["has_any_findings"], lane["has_unresolved_findings"]
+        if all(value is None for value in lane.values()):
+            continue
+        if not isinstance(sha, str) or re.fullmatch(r"[0-9a-f]{40}", sha) is None:
+            raise ValueError("invalid review SHA")
+        if not isinstance(status, str) or not status:
+            raise ValueError("invalid review status")
+        if any(value is not None and type(value) is not bool for value in (any_findings, unresolved)):
+            raise ValueError("invalid finding flags")
+        if unresolved is True and any_findings is False:
+            raise ValueError("inconsistent finding flags")
+        if status == "completed" and any(type(value) is not bool for value in (any_findings, unresolved)):
+            raise ValueError("missing completed finding flags")
+    if not isinstance(head_sha, str) or re.fullmatch(r"[0-9a-f]{40}", head_sha) is None:
+        raise ValueError("invalid current HEAD")
+    code, security = data["code_review"], data["security_review"]
+    current = [lane for lane in data.values() if lane["commit_sha"] == head_sha]
+    if any(lane["has_unresolved_findings"] is True for lane in current):
+        return "BLOCKING"
+    if len(current) == 0:
+        return "ABSENT"
+    if code["commit_sha"] == head_sha and code["status"] == "completed" and (
+        code["has_any_findings"] is False and all(value is None for value in security.values())
+    ):
+        return "CLEAN"
+    return "PENDING"
+
+
 def _codex_review_flags(head_sha, reviews, issue_comments, review_threads_graphql):
     clean = False
     blocking = False
     seen = False
     formal_review_ids = set()
+    current_summary = None
     active_review_ids = set()
     changes_requested_ids = set()
 
@@ -360,6 +420,21 @@ def _codex_review_flags(head_sha, reviews, issue_comments, review_threads_graphq
         body = comment.get("body", "")
         user = comment.get("user") or {}
         if _is_codex_login(user.get("login")):
+            if isinstance(body, str) and (_CODEX_SUMMARY_MARKER in body or _CODEX_STATE_PREFIX in body):
+                if (
+                    user.get("login") != "chatgpt-codex-connector[bot]"
+                    or user.get("type") != "Bot"
+                ):
+                    continue
+                try:
+                    summary = _codex_summary_state(body, head_sha)
+                except (ValueError, RecursionError):
+                    return False, False, False, "CODEX_SUMMARY_STATE_INVALID"
+                if summary != "ABSENT":
+                    if current_summary is not None:
+                        return False, False, False, "CODEX_SUMMARY_STATE_AMBIGUOUS"
+                    current_summary = summary
+                continue
             if _mentions_head(body, head_sha):
                 seen = True
                 if "Didn't find any major issues" in body:
@@ -444,6 +519,10 @@ def _codex_review_flags(head_sha, reviews, issue_comments, review_threads_graphq
 
     if changes_requested_ids - associated_thread_review_ids:
         blocking = True
+    if current_summary is not None:
+        seen = True
+        clean = current_summary == "CLEAN"
+        blocking = blocking or current_summary == "BLOCKING"
     return clean, blocking, seen, None
 
 
