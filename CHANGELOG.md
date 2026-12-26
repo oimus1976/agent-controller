@@ -4,6 +4,29 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 このファイルは commit log の代替ではない。細かな実装差分は Git 履歴を正とし、ここでは「何を目指し、何が変わり、どの安全境界を維持したか」を Phase 単位で残す。
 
+## 2026-12-26 — 条件を満たしたPRのReady化とmergeをAIに認める（Issue #352、Draft）
+
+- 本人決定により ADR #90 を限定改定する。本人が依頼したworkstreamで、最新HEADの全CI成功、同じHEADのcanonicalレビュー `CLEAN`（実装担当と別）、全スレッド解決、確認済みHEADを指定したmergeを全て満たす場合だけ、AIがReady化・mergeしてよい。条件と例外の正本は [規則§2](docs/governance/rules.md)。
+- HEADで修正を確認できた指摘スレッドはAIが解決してよい。未修正・見送りの指摘は人間に残す。
+- AIの権限規則、CI設定、認証・承認・レビュー判定を変えるPRのReady化・mergeと、release、deploy、公開設定、認証情報、課金、破壊的操作、実機操作などのLEVEL 3はhuman-finalのまま。
+- Controllerにmerge機能、auto-merge、承認機構は追加しない。独立レビューはbranch protectionでは強制されず、規則の遵守に依存する。
+
+## 2026-12-15 — 非公開Windows CIの後片付け試験（Issue #229、Draft）
+
+- 実機やGitHubに触れず、証拠保全から停止・登録解除・残留確認までの順序を試験する。解除の読戻しが不明な場合は作業環境を処分せず、再起動後も同じ試行を再実行しない。本番用の入力・操作・証拠発行には接続しない。
+
+## 2026-12-15 — Life Dashboardの配信中断対策（Issue #333、Draft）
+
+- 配信アセットは一時名への転送・SHA-256照合後に切り替え、同名で内容が異なる既存アセットは上書きせず停止する。index は全アセットの照合後にアトミックに切り替える。応答が途切れても書き込みは繰り返さず、読み戻して判断する。
+
+## 2026-12-10 — Codexの容量再確認時刻（Issue #176、Draft）
+
+- `advance-pr` の `WAIT_CAPACITY` 表示に、枯渇を示す最新の観測と既知の将来リセットが揃う場合だけ、再確認時刻（JST）と回復未確認の注意を追記。既存判定、再試行、予約、代替・有料利用は変更しない。
+
+## 2026-12-08
+
+- #338: Check in a fixed synthetic dispatch fixture and preserve its exact bytes across platforms. A fixture update does not provide live execution authority.
+
 ## 記録方針
 
 - 日付は、確認できる場合は merge / commit の日付を基準とする。
@@ -12,6 +35,101 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 - 未確認・未復元の期間は推測で補完しない。
 - Draft / 未merge の試作は、採用済み実装と混同しないよう明記する。
 - provider の完了表示、plan approval、artifact publication、CI、review、Controller PASS は別の事実として扱う。
+
+---
+
+## 2026-12-04 — 消費前異常で受付を終了する限定実証準備（Issue #338、Draft）
+
+- Windowsタスクの単発起動と受付プロセスの `--poll-until-terminal` を組み合わせる。60秒で次の受付に進むのは `no_candidate` のときだけ。終了境界は排他的で、消費と実行の直前に既存の期限を確認する。
+- #338の固定操作、先行結果、Task Scheduler定義を照合する読み取り専用チェックを追加。プライベートCI用ゲートを維持する。実証は統合後の新しいexact planに対する本人承認待ち。
+
+## 2026-11-30 — Issue受付からローカルCodex CLIを1回だけ起動する準備（Issue #338、PR #339、2026-12-03 マージ済み）
+
+- 2026-11-27 本人方針決定（`#338`）と PR #339 独立 L2 レビュー指摘に基づき、実証対象を既存 ChatGPT 定額認証済み Codex CLI（`codex exec --sandbox read-only --ephemeral --ignore-user-config --ignore-rules`）へ切り替え、不要な Claude 固有コード・設定前提を除去した。
+- 受付対象リポジトリの `private == true` 事前検証（Issue 取得前）、`codex login status` の終了コード 0 かつ `Logged in using ChatGPT` 検証（`stdout` / `stderr` 両ストリーム対応、非0終了コード・API key 拒否を維持）、既存 `capacity_collect` / `codex_capacity` / `provider_capacity` を再利用した 5時間枠・週間枠両枠・`resetsAt`・300秒鮮度・`ordinaryUsageAllowed`・枯渇・最低残量境界（`min_remaining_fraction` 一致時の浮動小数点丸め誤差を許容し 80.1% や 100% 枯渇・容量不明・追加課金禁止の fail-closed を維持）・追加課金禁止の fail-closed 検証、スロット消費直前の時刻再取得による `expires_at` 再検証、candidate 0件時も有効な `--preflight` / dry-run 事前確認、`/` 区切り Windows パス・UNC・`sk-` 系を含む伏せ字、`config` 不正時の `--log-file` 記録を追加した。
+- 受付先非公開 repo（`oimus1976/agent-dispatch-inbox`）作成・タスク登録・1回実証・停止は未実施であり、具体値確定と1回の本人一括承認待ちである。あわせて既マージ済み `#340`（PR #341、実利用効果計測継続中）および `#335`（PR #337、AC-7 実利用実証完了によりクローズ）の表記を実態へ整合させた。
+
+## 2026-11-29 — Draft PRの有界followと停止通知（Issue #340、PR #341 マージ済み、実利用効果計測中）
+
+- `advance-pr --follow` はexact HEADでCI・レビュー完了を有界に待ち、既存の操作許可と容量判定を通った要求だけを送る。修正要求後は #200 の人間による確認へ渡す。Readyとmergeは人間が行う。
+- follow、単発apply、reconcileでPR単位のローカルロックを共有する。競合した起動は実行中の結果ファイルを保全する。停止結果は原子的に保存し、任意の通知は保存後に一度だけ有界で実行する。起動・再読手順は [runbook](docs/operations/advance-pr.md) に記載。
+- PR #341のレビュー対応として、follow中のCodex容量観測には既存の子プロセス終了処理に必要な時間を確保する。残り時間が足りない場合は観測を起動せず、時間切れで停止する。コード統合は 2026-11-29 に `main` へマージ済み（実利用効果の確認は Issue #340 で継続中）。
+
+## 2026-11-26 — 6段階ロードマップ採用（Issue #336）と `advance-pr` の live Codex 容量接続（Issue #335、PR #337 マージ済み・AC-7完了）
+
+- **6段階開発ロードマップと評価指標の採用（[Issue #336](https://github.com/oimus1976/agent-controller/issues/336)）:** 2026-11-25 の本人指示により、実利用フェーズの6段階ロードマップを開発優先順位の正本として採用し、`PROJECT_STATUS.md` に反映（旧 [#55](https://github.com/oimus1976/agent-controller/issues/55) の優先順位表は履歴として保全）。評価基準として全体所要時間、実装・CI・レビュー/修正・**人間判断待ち時間**の内訳、人間介在回数、AIクレジット・CI費用を記録対象とした（未測定項目は未測定と明記し、新規監視基盤や常駐監視は追加しない）。ADR #90 の human-final 規則・ADR #199 の独立 exact-head レビュー・各 workstream Issue の仕様/権限境界は変更しない。
+- **`advance-pr` への live Codex 容量観測接続（[Issue #335](https://github.com/oimus1976/agent-controller/issues/335)、PR #337 マージ済み）:** `--codex-live-capacity`（および `--codex-command` / `--codex-timeout`）を明示 opt-in として追加。既存 `capacity_collect.read_codex_rate_limits_result`、`codex_capacity.parse_codex_rate_limits_capacity`、`provider_capacity.recommend_provider` を直接再利用し、ダッシュボード JSON 経由や policy ファイル書き換えを行わない。
+- **遅延収集と fail-closed:** 既存 planner が `EXECUTABLE` かつ `additional_paid_usage_required: false` と確認できたレビュー／修正要求に限り収集する。`ordinaryUsageAllowed` の明示拒否（`false` -> `ORDINARY_USAGE_NOT_ALLOWED`）や `null`、`codex` バケットの `codex-five-hour` と `codex-weekly` 両枠の枯渇・枠欠落・曖昧（複数バケットや未分類窓など）・取得失敗・`UNKNOWN`・期限切れ／`resetsAt` 欠落または到達では `WAIT_CAPACITY` で停止し、手動 `capacity` や追加課金への暗黙 fallback を行わない（L2 レビュー指摘対応）。
+- **独立観測・最終ゲート鮮度・既存境界の維持:** dry-run と `--apply` は独立して観測し、`execute_codex_review_request` / `execute_codex_remediation_request` の投稿直前ゲートでも executor 読込済み最新 policy との整合性（`additional_paid_usage_required: false` を含む）・300 秒鮮度・reset 未到達を再検証する。従来の手動 policy 方式（任意 `reset_at` および `--codex-bin` 互換を含む）・1回最大1要求・exact-head・指摘集合ハッシュ・重複防止・手順書（[advance-pr.md](docs/operations/advance-pr.md)）を維持。AC-7（実利用での手動容量転記削減）は PR #339 実利用にて手動転記 0回を確認し、2026-11-30 に Issue #335 を `completed` でクローズした。
+
+## 2026-11-18 — Windows AI Usage refresh preview (Issue #333, unmerged)
+
+- Prepare changes from actual quota observations, preserve unavailable provider data with its original observation time, and run dashboard validation before any publication.
+- Stage an opt-in data-only publication and public-key SFTP path for review. The production scheduler and separate approval boundary remain pending.
+- Publish the dashboard index by staged upload plus server-side rename, never by overwriting the live file, so an interrupted transfer cannot truncate the production page (PR #334 review remediation).
+
+## 2026-11-17 — Draft PRを1操作進める入口（Issue #215, Draft / unmerged）
+
+- `advance-pr` が最新HEADのCI・canonicalレビュー証拠を読み、CI待ち、レビュー／修正要求、タスク観測・適用待ち、HEAD変更、容量不足、Ready判断待ちをJSONで区別する。既存planner/executorを再利用し、`--apply` でも1回最大1要求。Ready/mergeは人間の操作。
+- 同一source-head要求markerで重複を抑止。修正には現HEADの意味的スコープ確認と有限予算が必要。容量は既存policyに5分の鮮度制限を適用し、不明・期限切れ・追加課金が必要な経路では停止する。
+- スコープ確認をHEADと指摘集合SHA256へ結び、同一HEADでも指摘編集後には再確認する。既存executorの最終確認で照合し、P1確認後にP3へ変わった指摘へ要求する再現経路を防ぐ。
+- Cloud Codexのタスク完了／Update branch可否は自動取得できない。UI観測を任意入力し、未確認と適用待ちを区別する。新HEADで以前のCI・レビューを再利用しない。回帰テストと[単一入口の手順](docs/operations/advance-pr.md)を追加。
+
+## 2026-11-16 — Phase 6 ACL lock is proven by read-back (Issue #327, Draft / unmerged)
+
+- #216 の Phase 6 実行（pilot `ed95e72a61b9f31b`、昇格コンソール）で、`icacls <generation> /remove:g <target> /T /C` が 181 件でアクセス拒否となったが、icacls は exit 0 を返し、候補はそのまま進んだ（fail-open）。直前の `/grant:r … (OI)(CI) /T` がファイルを空の保護 DACL にし、所有者が `ac-runner` のファイル（Phase 5 の runner ログ、`run-helper.cmd` など）に対して昇格 broker が WRITE_DAC を失ったため。Phase 4（#265）と同じ原因。ホストの icacls 出力は日本語なので、出力の件数行で判定する方法は採らない。
+- ACL の固定方法を Phase 4 と同じにした：generation root だけを保護して SYSTEM / Administrators に継承付きのフル制御を与え、配下は `icacls <generation>\* /reset /T /C` で root からの継承だけに戻す。runner 停止の前と後（削除・登録解除・generation 退避の前）の 2 回行う。
+- icacls の exit code を信用せず、generation 配下の全要素を `Get-Acl` で読み戻す。root は保護され SYSTEM / Administrators の明示 `OI`+`CI` フル制御だけ、配下は保護されず両者の継承エントリだけであること。列挙・読取できない要素、対象 ID を含むそれ以外の主体、拒否エントリがあれば、runner 停止・登録解除・generation 退避の前に止まる。
+- 実 Windows 回帰（CI の昇格環境、使い捨ての対象アカウント）を追加：#216 と同じ形の対象所有ツリーは通り対象 ACE が残らないこと、昇格 broker が再設定も読取もできない要素があると止まること。
+- 独立レビュー MAJOR-1 への対応：既存のリンクをたどらない reparse point 走査を ACL 固定ブロックの先頭に移し、runner 停止の前と後の 2 回とも、最初の昇格 `icacls` より前に generation 全体を走査する（`icacls /T` は junction をたどるため）。回帰として、generation 内に外部の兄弟ディレクトリへ向く junction を置くと停止し、外部 sentinel の ACL・内容、generation root の ACL が変わらないことを実 Windows（昇格）で確認する。走査から `icacls` までの間に runner がリンクを作る競合（TOCTOU）は残存リスクであり、原子的に防ぐことは証明していない。
+- 運用メモ `docs/operations/private-ci-pilot-invocation.md` に、pilot スクリプトはリポジトリ root から `python -m scripts.<module>` で起動することを明記した（ファイルパス起動は `ModuleNotFoundError: agent_controller`）。
+- Phase 6/7 の全体設計、承認・消費の境界、#216 の記録（1 ジョブ成功・Phase 6 `NOT_PASS`・手動復旧・Phase 7 読み取り PASS）は変更しない。マージは実機の Phase 6 を承認しない。
+
+## 2026-11-16 — Phase 6 handles auto-deregistered ephemeral runners (#229, Draft / unmerged)
+
+- #216 の private-CI pilot では、Phase 5 が成功した one-job / `--ephemeral` runner が GitHub 側で自動登録解除される。その通常経路で Phase 6 候補が runner 0 件を拒否していたため、当該 STOP を解除する。
+- 正規の Phase 5 PASS 証拠から生成した Phase 6 plan に限り、リモートの一致 runner が 0 件なら DELETE だけを省略する。1 件ある場合は従来どおり ID・名前・ラベル・busy の一致を検証して必要な削除を実施する。複数・曖昧な一致、読取異常、未終了の Actions run は BLOCKED のまま。
+- 既存の generation / target-process / service / scheduled-task / reparse / ACL / 事後 runner 確認と、一回限りの本人承認境界は変更しない。新規の Phase 6/7 CLI、持続する承認消費、失敗時 cleanup 手順は #229 の別作業として残る。
+- 回帰テストは生成される PowerShell 候補の 0 件経路と DELETE 条件、重複・ID ずれ・事後残存の停止条件を固定する。実機 cleanup、freeze、workflow dispatch、runner 登録は行わない。
+
+## 2026-11-14 — Session Manager trust in archive quiescence (Issue #322, Draft / unmerged)
+
+- #216 の旧証拠アーカイブで、本人承認の 1 回限りの apply（plan `ab5e8f91…`、NordVPN の Malware scanner OFF・アプリ終了の条件下）が、最初の外部ハンドル走査で `uninspectable external mutation handle: pid=<smss>` により `BLOCKED` となった。アーカイブへの効果はなく、証拠・ACL は変わっていないことを読み取りで確認した。
+- `smss.exe`（ブート時のセッションマネージャー）は WinTcb で保護された TCB プロセスで、起動中ずっと書き込み可能な File ハンドルを持つ。保護プロセスのハンドルは検査できないため、従来の実装では PID 4 以外は必ず止まり、実ホストでは通らない構造だった（#263 の PID 4 と同じ理由）。
+- `_require_no_external_mutation_handles` で、検査不能な候補を信頼する条件を、PID 4 に加えて「本物のセッションマネージャー」にも広げた。条件は次のすべて：画像パスが信頼済みシステムディレクトリの `smss.exe`、親 PID 4、セッション 0、署名者 WinTcb の保護レベル（WinTcb-Light または WinTcb。windows-latest の実 smss は WinTcb-Light だった。`PROCESS_QUERY_LIMITED_INFORMATION` だけで照会し、失敗は信頼しない）、その Object の保持者がそのプロセスだけ、#263 と同じ新しい SMB 公開チェックで証拠ルートが非特殊共有から到達できないこと。
+- それ以外（ほかの保護プロセス、セッションごとの子 smss、受け渡されたハンドル、複製できないハンドル、SMB 公開を否定できない場合）は従来どおり止まる。NordVPN などのアプリ個別の許可は追加していない（#294 の範囲）。
+- 実 Windows 回帰（ランナーの実 smss と PID 4 のハンドルを対象にする）、実 smss の身元証明、身元・排他性・SMB の単体テストを追加した。修正前の head（`373c070`）では、ランナーの実 smss（書き込み可能な File 候補 9 件）で `uninspectable … pid=<smss>` となり失敗することを CI で確認した。
+- アーカイブの対象・承認と消費・ソースとハッシュの束縛・UAC 転送・トランザクション順序は変更していない。マージは archive apply を承認しない。マージ後は main 同期 → 新しい plan → plan 確認 → 新しい 1 回限りの本人承認が必要。Ready / merge は人間が行う。
+
+---
+
+## 2026-11-12 — #316 one-shot diagnosability (Issue #318, Draft / unmerged)
+
+- 2026-11-11 の本人実行は資格情報ダイアログの 0.3 秒後に `TARGET_START_FAILED` で `BLOCKED` となり、読み取り専用の診断で対象パスワードの期限切れが原因と判明した。ログオンを消費せずにこれを検出・記録できるようにした。
+- 読み取り専用の状態スクリプトが `password_expired`（ADSI `PasswordExpired`、`UF_PASSWORD_EXPIRED`、`PasswordExpires` と現在時刻の比較。同一 SID の ADSI エントリに限る）を返す。証明できない場合は `null`。事前確認は `false` のときだけ通過し、`true` / `null` は資格情報ダイアログと一切の効果の前に `BLOCKED` で停止する（`--preflight-only` でも同様）。この項目は idle 判定と baseline / poststate の比較には含めない。
+- ホールド子プロセスは対象の起動失敗時に、例外連鎖中の `Win32Exception.NativeErrorCode`（整数）だけを `start_error_code` として報告し、`TargetProfileHold.outcome` 経由でトランスクリプトに残す。例外メッセージやパスワード由来の値は記録しない。
+- 厳格なコレクター、freeze、evidence v3、PASS 不変条件、昇格要件は変更していない。マージは `main` を動かし、待機中の pilot freeze を無効にするため、Ready / merge の時期は本人が決める。
+
+---
+
+## 2026-11-12 — Phase 3 config.cmd launch independent of NoDefaultCurrentDirectoryInExePath (Issue #320, Draft / unmerged)
+
+- #216 の Phase 3 runner 登録 apply が、runner root に `config.cmd` が存在するにもかかわらず子プロセスの stderr `'config.cmd' is not recognized ...` で失敗した。起動シェルのプロセス環境に `NoDefaultCurrentDirectoryInExePath=1` があり、cmd.exe が裸のコマンド名をカレントディレクトリから探さなかったことが原因である。
+- `WindowsEphemeralRegistrationRuntime.run_registration` の argv を `config.cmd` から `.\config.cmd` に変えた（cwd は runner root のまま）。レビュー済み candidate の記載（`.\config.cmd`）と実装が一致するようになった。
+- 実 cmd.exe と既定のコマンドランナーで、その変数を設定した状態から `config.cmd` を起動する Windows 回帰テストを追加し、`windows-junction` CI ジョブに 1 ステップ追加した。修正前のコードでは失敗し、修正後に通ることを確認した。
+- 子プロセス環境の削除・書き換え、plan / evidence スキーマ、RUNNER_* ピン、candidate / spec の文言（attested digest）は変更していない。Phase 5 の `run.cmd` 起動（対象ユーザーとして CreateProcessWithLogonW、環境ブロックを渡さない）は、ブローカーの環境を引き継がないと判断して変更していない。
+- 実 runner 登録、トークン取得、GitHub への接続、dispatch などの live effect は行っていない。Ready / merge は人間が行う。
+
+---
+
+## 2026-11-11 — One-shot Phase 0 with target-profile hold (Issue #316, Draft / unmerged)
+
+- #216 の Phase 0 は対象 `ac-runner` の SID ハイブが読み込まれている間しか通らない。#305 診断スーパーバイザーとの接続（A）、手動 `runas`（C）と比較し、本人が起動する一回限りのコマンド（B）を採用した。#305 の別個の診断実行・Decision A/B・UTC 時間枠は主経路から外した。
+- `scripts/collect_private_ci_phase0_with_target_hold.py` が、読み取り専用の事前確認 → Windows 資格情報ダイアログ（人間が入力）→ 固定の非管理者ターゲット子プロセスによるプロファイル保持 → 既存の厳格な Phase 0 v3 収集（メモリ内に保留）→ 解放 → 保持ハンドルでの終了確認と独立した事後状態確認 → 排他書き込み、の順で実行する。canonical `PHASE0_PASS` は事後確認が成功した後にしか書かれない。
+- 復元を証明できない場合は `STOP_PARTIAL_PROFILE_STATE` で停止し、再試行・アンロード・修復は行わない。コレクター、freeze、evidence v3、#305 の成果物、#195 の汎用ゲートは変更していない。
+- #195 の AST 認証はこの起動形を扱えないため `PASS_TO_OPERATOR` ではない。実行には、マージ後の正確な commit に対する本人の一回限りの承認（#195 例外を含む）が必要。期限切れの #305 Decision B は再利用しない。
+- 独立レビュー（L2・別モデル）で、非昇格（UAC フィルター済みトークン）のブローカーは他ユーザーの読み込み済みハイブを開けない見込みであることが判明した（実機の読み取り専用観測: `S-1-5-19` / `S-1-5-20` は拒否）。Phase 0 v3 と #305 に共通する前提であり、このままの実機実行は誤 PASS にはならないが `BLOCKED` で終わる可能性が高い。本人の判断（2026-11-11）により、この読み取り専用収集に限りブローカーアカウントの昇格コンソールから一回実行する方式とした。コレクターと証拠の意味は変えず、非昇格での起動は資格情報ダイアログの前に効果なしで停止する。昇格トークンで対象ハイブを読めることも実機では未測定である。
+- テストは二重化した境界と実 PowerShell 5.1 での構文解析・フレーム通信・子プロセスのリースを検証する。実ターゲットのログオン、資格情報、freeze、canonical 書き込み、runner 登録、dispatch は行っていない。Ready / merge は人間が行う。
 
 ---
 
@@ -25,7 +143,14 @@ Agent Controller の意味のある設計変更・Phase 完了・安全境界の
 
 ---
 
-## 2026-10-11 — Verified checkpoint advisory resume (Issue #307, Draft / unmerged)
+## 2026-10-14 — Required PR review-thread resolution before merge (docs-only Draft)
+
+- A real branch-protection rejection on [PR #308](https://github.com/oimus1976/agent-controller/pull/308) showed that a fixed old-head Codex P2 could remain `is_resolved=false` and block merging even after current-head CI PASS and review CLEAN. Explicit human-authorized Resolve, followed by complete thread readback, cleared the gate; PR #308 was human-merged at `ef867228f6fa36922327592e32e0565216a2fc55`.
+- Workers must re-read **all** inline review threads, including outdated threads, require each `is_resolved=true` before recommending merge, and report unresolved links instead of inferring readiness from green checks or `mergeable=true`. Human controls review-state mutations and merge. Standing rule is in `docs/governance/rules.md` §4.
+
+---
+
+## 2026-10-14 — Verified checkpoint advisory resume (#307, PR #308 merged)
 
 - Added a bounded read-only resume classifier using existing task/workstream and trusted human approval validation contracts. Externally verified completed outcomes and unchanged scope decisions remain planning context; fresh facts, scope drift, revocation, expiry and partial effects determine the first actionable stage with structured reasons.
 - The plan cannot grant execution authority or reuse a spent attempt. Effect-bearing retries require a fresh human action, and stale completed mutations only request read-only rechecking. Synthetic restart/isolation and decision fixtures plus existing one-shot regressions run in deterministic Linux/Windows CI. No live adapter, database, ledger, issuer, or executor is added; Ready/merge remain human-final.

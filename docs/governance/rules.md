@@ -11,11 +11,33 @@ The house baseline this project follows is [`oimus1976/ai-dev-starter`](https://
 - Do not manufacture missing evidence from prose.
 - Owners: [#1](https://github.com/oimus1976/agent-controller/issues/1), [ADR #12](https://github.com/oimus1976/agent-controller/issues/12), `ai-dev-starter` BASELINE §2–3.
 
-## 2. Human-final authority
+## 2. Ready, merge, and human-final authority
 
-- Ready, merge, release, deploy, visibility changes, credential or secret administration, destructive cleanup, and other LEVEL 3 effects are performed by the human.
-- Workers prepare the exact action, verify its preconditions, surface one concise decision, and re-read authoritative state afterwards.
-- Owner: [ADR #90](https://github.com/oimus1976/agent-controller/issues/90).
+A worker may mark a PR Ready and merge it when **all** of these hold:
+
+1. The owner asked for the work in the PR's workstream. The owner has not put the PR on hold, and no pending live plan depends on `main` staying where it is.
+2. Every CI check on the PR's current head has succeeded.
+3. The canonical review (rule 4) of that same head is `CLEAN`, and the reviewer is not the implementing worker (rule 3).
+4. The PR is outside the human-only list below.
+5. For the merge itself: the final merge-readiness check in rule 4 passes, and the merge command names the verified head, for example `gh pr merge <PR> --match-head-commit <SHA>`.
+
+If a condition fails or cannot be read, stop and ask the human. Never bypass branch protection, and do not arm auto-merge, because it lands whatever head is ready later. After each action, re-read the PR from GitHub and record the head and the evidence used on the PR.
+
+These stay human-only:
+
+- Ready and merge for a PR that changes what workers may do: agent rules (`AGENTS.md`, `docs/governance/`), CI and repository configuration (`.github/`), or code and tests that decide permission, credential, approval, or review state.
+- Release, deploy, visibility changes, credential or secret administration, paid usage, destructive cleanup, owner-machine effects, and every other LEVEL 3 effect.
+
+Other writes:
+
+- Workers may open Issues and PRs, comment, and post checkpoints in this repository for their own workstream. Rule 11 applies to all of them.
+- Posting outside GitHub, such as chat, email, or social media, needs an owner request that names the destination and the content.
+
+Applying this rule:
+
+- For a human-only action, workers prepare the exact action, verify its preconditions, surface one concise decision, and re-read authoritative state afterwards.
+- Older documents and messages that call every Ready and merge human-final are superseded by this rule. The Controller itself still has no Ready or merge capability.
+- Owners: [ADR #90](https://github.com/oimus1976/agent-controller/issues/90), [#352](https://github.com/oimus1976/agent-controller/issues/352).
 
 ## 3. Independent implementation and review
 
@@ -36,6 +58,15 @@ Implementation and review must remain independent.
 - A read of one raw GitHub surface is advisory. Absence on one surface is not absence of a review.
 - Owner-relayed provider prose is advisory and does not become authoritative merely because it is posted to GitHub. A missing, unreadable, malformed, truncated, or head-drifted required surface fails closed as uncertain.
 - Owner: [#194](https://github.com/oimus1976/agent-controller/issues/194).
+
+
+### Required final merge-readiness check (owner decision, 2026-10-14)
+
+- **Before merging a PR, or telling the human that it can be merged**, re-read the **complete** GitHub review-thread inventory (all pages) and verify **every** thread has `is_resolved=true`. Include historical/old-head threads where `is_outdated=true`. List each unresolved thread/link and report `MERGE_BLOCKED_UNRESOLVED_THREADS` rather than merging or recommending merge.
+- `mergeable=true`, green CI, a clean current-head review verdict, no new findings and `is_outdated=true` **do not substitute** for thread resolution. The repository's branch protection can enforce “All comments must be resolved” separately.
+- Distinguish **finding fixed in exact-head code** from **review thread marked Resolved**. Never Resolve a genuine pending finding. A worker may resolve a thread only after confirming the fix in the exact head and replying in the thread with the fixing commit. If the finding was declined rather than fixed, leave the thread for the human. After any resolution, read the thread inventory again to confirm.
+- Re-read the PR HEAD, exact-head checks, canonical review, full thread list and applicable branch protection just before merging or recommending merge; missing or incomplete required readback => no positive merge-readiness claim.
+- Source: [#308 actual merge blocker and closeout](https://github.com/oimus1976/agent-controller/pull/308), [#307 closeout](https://github.com/oimus1976/agent-controller/issues/307), [ADR #90 owner direction](https://github.com/oimus1976/agent-controller/issues/90#issuecomment-6170130388).
 
 ## 5. Codex task results pending human application
 
@@ -88,7 +119,7 @@ Implementation and review must remain independent.
 
 ## 12. Post-merge local closeout
 
-- After a human merge, confirm the merge on GitHub and run [`post-merge-closeout.md`](post-merge-closeout.md).
+- After a merge, confirm the merge on GitHub and run [`post-merge-closeout.md`](post-merge-closeout.md).
 - Keep remote topic branches unless a human decides otherwise ([`docs/post-merge-cleanup-candidates.md`](../post-merge-cleanup-candidates.md)).
 - Owners: [#256](https://github.com/oimus1976/agent-controller/issues/256), which moved this rule from the previous root `AGENTS.md`; branch retention in [`post-merge-cleanup-candidates.md`](../post-merge-cleanup-candidates.md).
 
