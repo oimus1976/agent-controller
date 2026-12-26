@@ -50,7 +50,7 @@ Capacity / cost-aware routing
                  HUMAN_GATE_READY
                          |
                          v
-          Human Ready / merge / other human-final effects
+   Ready / merge under rules §2; human-final effects by human
 ```
 
 The Controller should automate work and verification, not silently absorb final authority.
@@ -62,7 +62,8 @@ These are current building blocks, not yet one unattended product flow.
 | Capability | Current status | Primary authority / implementation |
 |---|---|---|
 | Provider-neutral core and heterogeneous-agent architecture | Available as standing architecture | ADR #12 |
-| Human-final boundary for Ready, merge, release/deploy, destructive and other LEVEL 3 effects | Available as standing policy | ADR #90 |
+| Human-final boundary for release/deploy, destructive and other LEVEL 3 effects | Available as standing policy | ADR #90 |
+| Worker Ready and merge for PRs that meet every condition in [rules §2](governance/rules.md) | Available as standing policy; performed by workers, not by Controller code | #352, ADR #90 |
 | GitHub-authoritative evidence, exact-head inspection, CI/review separation | Available | #194 and current inspector/review paths |
 | Codex task observation and exact GitHub target verification | Available as bounded primitives | current CLI `observe-codex`, `verify-codex-target` |
 | Codex independent review/remediation request primitives | Available as bounded primitives | current CLI `request-codex-review`, `request-codex-remediation` |
@@ -93,7 +94,7 @@ The following are part of the intended product experience or plausible future co
 
 Starting paid-provider usage without explicit human authorization is **not a future automation target** under the standing capacity policy; routing may only use paid capacity after the human has authorized that paid usage.
 
-Automatic Ready, merge, release, deployment, destructive cleanup, and other human-final effects are **not future automation targets** under ADR #90; they remain human-final unless that governing authority is explicitly changed by the owner.
+Automatic release, deployment, destructive cleanup, and other human-final effects are **not future automation targets** under ADR #90; they remain human-final unless that governing authority is explicitly changed by the owner. The owner made one such change in #352: workers may mark a PR Ready and merge it under [rules §2](governance/rules.md). Controller-owned merge or auto-merge code is still not a target.
 
 Future routing should prefer explicit eligibility and reason codes over opaque "best model" scoring. Capacity, cost, role separation, expected completion chain, and provider fitness are separate inputs.
 

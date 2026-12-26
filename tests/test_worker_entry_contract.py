@@ -47,7 +47,10 @@ AGENTS_REQUIRED_STATEMENTS = {
     },
     "Non-negotiables": {
         "evidence authority": "claims until verified",
-        "human-final authority": "ready, merge, and every level 3 effect are human actions",
+        "conditional ready and merge": "may mark a pr ready or merge it only when every condition",
+        "ready and merge fail closed": "if one fails or cannot be read, stop and ask the human",
+        "human-final authority": "every level 3 effect stays a human action",
+        "authority changes stay human": "ready and merge for a pr that changes what workers may do",
         "independent review": "is not the sole reviewer of its own work",
         "self-review is not independent": "self-review is l0",
         "no duplicate implementation": "do not reimplement",
@@ -66,7 +69,7 @@ STATUS_TABLE_COLUMNS = ("workstream", "authority issue", "related issues / prs",
 # to both files.
 RULE_OWNERS = {
     1: ("issue:1", "issue:12", "text:BASELINE §2–3"),
-    2: ("issue:90",),
+    2: ("issue:90", "issue:352"),
     3: ("issue:199",),
     4: ("issue:194",),
     5: ("issue:200",),
