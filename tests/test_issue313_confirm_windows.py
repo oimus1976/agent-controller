@@ -16,6 +16,8 @@ HARNESS = r"""
 $ErrorActionPreference='Stop'
 . $env:CONFIRM_ENTRY
 $shippedLaunch = ${function:Get-Confirm313Launch}
+$shippedHelper = ${function:Invoke-Confirm313Helper}
+$script:DuringHelper = $null
 $freeze = 'f' * 64
 $script:Reads = 0
 $script:Launches = 0
@@ -27,6 +29,8 @@ $allPass = 'CHECK313/1 PASS PASS PASS PASS PASS PASS PASS SKIP' + $nl
 function Require($ok, $label) { if (!$ok) { throw $label } }
 function Update-Check313($Window) { $script:Reads++ }
 function Invoke-Confirm313Helper([string]$Arguments) {
+    # Anything queued here waits for the UI thread, like a real click.
+    if ($script:DuringHelper) { [void]$script:Form.BeginInvoke([Action]$script:DuringHelper) }
     if ($Arguments -ceq 'plan') {
         $plan = @{status=$script:Status; repository='example/demo'; pr=4; target=('1'*40); freeze=$freeze}
         return 'PLAN313/1 ' + ($plan | ConvertTo-Json -Compress) + $nl
@@ -42,6 +46,7 @@ function Get-Confirm313Launch([string]$Digest) {
 }
 function Show-Fixture([string]$Line=$allPass) {
     $form = New-Confirm313Window
+    $script:Form = $form
     $form.ShowInTaskbar = $false
     $form.Opacity = 0
     $form.Show()
@@ -65,7 +70,11 @@ class ConfirmWindow(unittest.TestCase):
     def check_ps(self, code):
         with tempfile.TemporaryDirectory() as folder:
             child = Path(folder) / "child.py"
-            child.write_text("import sys, time; time.sleep(0.4); sys.exit(int(sys.argv[1]))")
+            child.write_text(
+                "import os, sys, time; time.sleep(0.4)\n"
+                "home = os.path.join(os.environ['SystemRoot'], 'System32')\n"
+                "sys.exit(int(sys.argv[1]) if os.getcwd().casefold() == home.casefold() else 77)\n"
+            )
             env = {k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}
             # pythonw has no console window to flash during the test.
             python = Path(sys.base_prefix) / "pythonw.exe"
@@ -161,6 +170,52 @@ $f.Controls['Run'].PerformClick()
 Wait-Fixture $f
 Require ($f.Controls['Summary'].Text -ceq (Get-Confirm313Report 'UNCERTAIN')) 'not a success'
 Close-Fixture $f
+""")
+
+    def test_early_click_and_early_close_are_ignored(self):
+        self.check_ps(r"""
+$script:RunSeen = $null
+$script:DuringHelper = { $script:RunSeen = $script:Form.Controls['Run'].Enabled }
+$f = Show-Fixture
+Require ($script:RunSeen -eq $false) 'queued click meets a disabled button'
+Require ($f.Controls['Run'].Enabled) 'then enabled'
+$script:DuringHelper = { $script:Form.Close() }
+$f.Controls['Run'].PerformClick()
+Wait-Fixture $f
+[Windows.Forms.Application]::DoEvents()
+Require (!$f.IsDisposed -and $f.Visible) 'result stays visible'
+Require ($f.Controls['Summary'].Text -ceq (Get-Confirm313Report 'VERIFIED')) 'result'
+Close-Fixture $f
+Require ($f.IsDisposed) 'can close afterwards'
+""")
+
+    def test_recheck_queued_while_the_plan_is_read(self):
+        self.check_ps(r"""
+$script:DuringHelper = { $script:Form.Controls['Refresh'].PerformClick() }
+$f = Show-Fixture
+Require ($script:Reads -ge 2) 'recheck handled'
+Require (!$f.Controls['Run'].Enabled -and !$f.Controls['Plan'].Visible) 'old plan is not offered'
+Close-Fixture $f
+""")
+
+    def test_unreadable_child_state_is_uncertain(self):
+        self.check_ps(r"""
+foreach ($case in @(@{HasExited=$null; ExitCode=0}, @{HasExited=$true; ExitCode=$null})) {
+    $f = Show-Fixture
+    $state = $f.Controls['Plan'].Tag
+    $state.Started = $true; $state.Busy = $true
+    $state.Process = [pscustomobject]$case | Add-Member ScriptMethod Dispose { } -PassThru
+    Complete-Confirm313 $f
+    Require ($null -eq $state.Process) 'finished'
+    Require ($f.Controls['Summary'].Text -ceq (Get-Confirm313Report 'UNCERTAIN')) 'uncertain'
+    Close-Fixture $f
+}
+""")
+
+    def test_helper_rejects_a_failed_program(self):
+        # Malformed arguments return before any host or evidence access.
+        self.check_ps(r"""
+Require ((& $shippedHelper 'saved malformed') -ceq '') 'nonzero exit'
 """)
 
     def test_declined_or_failed_start(self):

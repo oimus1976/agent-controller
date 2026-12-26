@@ -53,13 +53,13 @@ function Get-Confirm313Report([string]$Code) {
         'READY' { '点検 7 件にすべて合格しました。内容を読み、実行かキャンセルを選んでください。' }
         'UAC' { '本人の操作を確かめられません。通常の権限で開き直し、昇格確認の設定を確認してください。' }
         'TREE' { 'このフォルダは基準の版と一致しないか、変更があります。正規のフォルダで開いてください。' }
-        'USED' { 'この基準での実行記録があります。再実行せず、保存先の記録を確認してください。' }
+        'USED' { '未解決か実行済みの記録があります。再実行せず、保存先の記録を確認してください。' }
         'RUNNING' { '処理中です。昇格確認とパスワードの画面に答えてください。この画面は閉じられません。' }
         'VERIFIED' { '成功しました。結果の保存と、対象アカウントの復元を確認しました。' }
         'DECLINED' { '昇格確認を取り消しました。何も実行していません。' }
         'NOT_STARTED' { '処理を開始できませんでした。何も実行していません。' }
         'CHANGED' { '実行直前の再点検で停止しました。ログオンしていません。画面を開き直してください。' }
-        'BLOCKED' { '完了せずに停止しました。結果は未保存です。対象は未使用か、復元を確認済みです。' }
+        'BLOCKED' { '完了せずに停止しました。結果は未保存です。この処理は対象に触れていないか、復元を確認済みです。' }
         'PARTIAL' { '復元を確認できません。再実行や修復をせず、保存先のログを確認してください。' }
         'MISMATCH' { '保存した結果が読み戻しと一致しません。使用や上書きをせず、記録を確認してください。' }
         'UNCERTAIN' { '結果を確認できません。再実行せず、保存先のログと実行記録を確認してください。' }
@@ -104,6 +104,9 @@ function Set-Check313Result($Window, [string]$Line) {
     }
     $panel.Tag.Freeze = $plan.freeze
     Show-Confirm313Plan $Window $true
+    # Deliver clicks made before the plan was visible while Run is disabled.
+    [Windows.Forms.Application]::DoEvents()
+    if ($Window.IsDisposed -or $panel.Tag.Freeze -cne $plan.freeze -or $null -ne $Window.Tag.Reader) { return }
     $Window.Controls['Run'].Enabled = $true
 }
 
@@ -117,6 +120,9 @@ function Get-Confirm313Launch([string]$Freeze) {
 
 function Set-Confirm313Outcome($Window, [string]$Code) {
     Set-Confirm313Summary $Window $Code
+    # A close requested before the result was shown must not discard it.
+    [Windows.Forms.Application]::DoEvents()
+    $Window.Controls['Plan'].Tag.Busy = $false
     $Window.Controls['Time'].Text = '終了  ' + (Get-Date -Format 'HH:mm:ss')
     $Window.Controls['Close'].Text = '閉じる'
     $Window.Controls['Close'].Enabled = $true
@@ -127,6 +133,7 @@ function Start-Confirm313($Window) {
     # One attempt per window, whatever the outcome.
     if ($state.Started -or !$state.Freeze) { return }
     $state.Started = $true
+    $state.Busy = $true
     foreach ($name in 'Run','Refresh','Close') { $Window.Controls[$name].Enabled = $false }
     Set-Confirm313Summary $Window 'RUNNING'
     $Window.Update()
@@ -156,14 +163,17 @@ function Complete-Confirm313($Window) {
     $code = 'UNCERTAIN'
     try {
         # Never time out or kill: the elevated side must finish its own release.
-        if (!$state.Process.HasExited) { return }
-        $code = switch ($state.Process.ExitCode) {
-            0 { 'VERIFIED' }
-            2 { 'BLOCKED' }
-            3 { 'PARTIAL' }
-            4 { 'MISMATCH' }
-            10 { 'CHANGED' }
-            11 { 'USED' }
+        # PS 5.1 turns a failing property getter into $null.
+        $exited = $state.Process.HasExited
+        if ($exited -eq $false) { return }
+        $exit = if ($exited) { $state.Process.ExitCode }
+        $code = switch ("$exit") {
+            '0' { 'VERIFIED' }
+            '2' { 'BLOCKED' }
+            '3' { 'PARTIAL' }
+            '4' { 'MISMATCH' }
+            '10' { 'CHANGED' }
+            '11' { 'USED' }
             default { 'UNCERTAIN' }
         }
     } catch { $code = 'UNCERTAIN' }
@@ -190,7 +200,7 @@ function New-Confirm313Window {
     $panel.SetBounds(24,137,762,384)
     $panel.BackColor = '#F3F6FA'
     $panel.Visible = $false
-    $panel.Tag = [pscustomobject]@{ Freeze=''; Started=$false; Process=$null; Timer=$timer }
+    $panel.Tag = [pscustomobject]@{ Freeze=''; Started=$false; Busy=$false; Process=$null; Timer=$timer }
     for ($i=0; $i -lt 7; $i++) {
         foreach ($part in 'Label','Text') {
             $label = [Windows.Forms.Label]::new()
@@ -234,7 +244,7 @@ function New-Confirm313Window {
     $form.ActiveControl = $close
     $form.Add_FormClosing({
         # Keep the result visible; the elevated side continues either way.
-        if ($null -ne $this.Controls['Plan'].Tag.Process -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true }
+        if ($this.Controls['Plan'].Tag.Busy -and $_.CloseReason -eq 'UserClosing') { $_.Cancel = $true }
     })
     $form.Add_FormClosed({ $this.Controls['Plan'].Tag.Timer.Dispose() })
     return $form

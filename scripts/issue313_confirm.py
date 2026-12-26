@@ -15,7 +15,8 @@ import subprocess
 import sys
 
 if __name__ == "__main__":
-    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    # Last, so that a stray file in the tree cannot shadow the standard library.
+    sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from agent_controller.private_ci_phase0_deferred import write_exclusive
 from agent_controller.private_ci_pilot_identity import parse_pilot_identity_freeze_bytes
@@ -50,15 +51,22 @@ def uac_prompts():
     return enabled == 1 and secure == 1 and consent in (1, 2, 3, 4, 5)
 
 
+def _importable_leftover(line):
+    # Git ignores *.pyc, but Python imports one found outside __pycache__.
+    return not line.startswith("!! ") or (
+        line.rstrip('"').endswith(".pyc") and "__pycache__/" not in line)
+
+
 def tree_matches(freeze):
     if str(check.ROOT).casefold() != freeze.controller_tree.casefold():
         return False
     head = check._run(check.GIT, "--no-optional-locks", "rev-parse", "--verify", "HEAD")
     changes = check._run(check.GIT, "--no-optional-locks", "status", "--porcelain",
-                         "--untracked-files=all")
+                         "--untracked-files=all", "--ignored")
     if head.returncode or changes.returncode:
         raise ValueError("controller tree unavailable")
-    return head.stdout.strip() == freeze.controller_main_sha and not changes.stdout
+    return (head.stdout.strip() == freeze.controller_main_sha
+            and not any(map(_importable_leftover, changes.stdout.splitlines())))
 
 
 def _header(digest):
@@ -79,15 +87,23 @@ def records(root, digest):
 
 
 def next_record(root, digest):
-    """Path for one new attempt, or None while an earlier one is unresolved.
+    """Path for one new attempt, or None while any earlier one is unresolved.
 
     Only a verified #316 BLOCKED (2) leaves nothing to resolve. A running,
-    interrupted, uncertain or successful attempt keeps this freeze closed.
+    interrupted, uncertain or successful attempt keeps this freeze closed. An
+    unresolved attempt of another freeze also blocks: a new baseline would
+    otherwise accept whatever state that attempt left behind.
     """
+    own = f"issue313-run-{digest[:16]}-"
+    for path in root.iterdir():
+        if path.name.startswith("issue313-run-") and not path.name.startswith(own):
+            check.checked_stat(path)
+            if not path.read_text(encoding="ascii").endswith(("\nRESULT 0\n", "\nRESULT 2\n")):
+                return None
     found = records(root, digest)
     if found is None or any(text != _header(digest) + "RESULT 2\n" for text in found):
         return None
-    return root / f"issue313-run-{digest[:16]}-{len(found) + 1:02}.txt"
+    return root / f"{own}{len(found) + 1:02}.txt"
 
 
 def plan(*, elevated):

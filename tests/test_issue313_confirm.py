@@ -53,6 +53,8 @@ class Relay(unittest.TestCase):
     def git(self, *args):
         self.assertEqual(args[:2], (check.GIT, "--no-optional-locks"))
         self.assertIn(args[2], ("rev-parse", "status"))
+        if args[2] == "status":
+            self.assertIn("--ignored", args)
         output = self.head + "\n" if args[2] == "rev-parse" else self.changes
         return subprocess.CompletedProcess(args, self.git_code, output, "")
 
@@ -120,6 +122,24 @@ class Relay(unittest.TestCase):
         with patch.object(check, "ROOT", PureWindowsPath(r"C:\Other")):
             self.assertEqual(self.status(), "TREE")
             self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_only_ignored_bytecode_outside_pycache_is_drift(self):
+        # A sourceless .pyc is ignored by Git but importable when elevated.
+        self.changes = "!! scripts/__pycache__/a.cpython-312.pyc\n!! .state.json\n"
+        self.assertEqual(self.status(), "READY")
+        for name in ("scripts.pyc", "agent_controller/yaml.pyc", '"odd name.pyc"'):
+            self.changes = f"!! {name}\n"
+            self.assertEqual(self.status(), "TREE")
+            self.assert_no_effect(confirm.EXIT_CHANGED)
+
+    def test_unresolved_attempt_of_another_freeze_blocks(self):
+        other = self.root / ("issue313-run-" + "e" * 16 + "-01.txt")
+        for result, status in (("RESULT 0\n", "READY"), ("RESULT 2\n", "READY"),
+                               ("RESULT 3\n", "USED"), ("RESULT 1\n", "USED"), ("", "USED")):
+            with self.subTest(result):
+                other.write_text("RUN313/1 " + "e" * 64 + "\n" + result, newline="\n")
+                self.assertEqual(self.status(), status)
+        self.assert_no_effect(confirm.EXIT_USED, records=1)
 
     def test_elevation_must_be_asked(self):
         # A window that is already elevated would never show the prompt.
