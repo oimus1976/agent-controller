@@ -89,16 +89,19 @@ def slot_free(root):
     return False
 
 
-def read_freeze(root):
-    path = root / FREEZE
+def read_file(path):
     info = checked_stat(path)
     if not stat.S_ISREG(info.st_mode) or not 0 < info.st_size <= 65536:
-        raise ValueError("unreadable freeze")
+        raise ValueError("unreadable file")
     with path.open("rb") as source:
         raw = source.read(65537)
     if len(raw) != info.st_size:
-        raise ValueError("freeze changed")
+        raise ValueError("file changed")
     return raw
+
+
+def read_freeze(root):
+    return read_file(root / FREEZE)
 
 
 def binding_status(root):

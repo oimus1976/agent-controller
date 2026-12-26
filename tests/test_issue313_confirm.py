@@ -1,5 +1,6 @@
 """Stage 3B relay with synthetic state. No elevation, logon or real evidence root."""
 from contextlib import redirect_stdout
+from dataclasses import replace
 import hashlib
 import io
 import json
@@ -10,10 +11,14 @@ import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
+from agent_controller.private_ci_phase0_collector import collect_validated_phase0_evidence
+from agent_controller.private_ci_phase0_evidence import phase0_canonical_bytes
 from agent_controller.private_ci_pilot_identity import (
-    build_fresh_pilot_identity_freeze, pilot_identity_freeze_bytes,
+    build_fresh_pilot_identity_freeze, parse_pilot_identity_freeze_bytes,
+    pilot_identity_freeze_bytes,
 )
 from scripts import issue313_confirm as confirm
+from tests.test_private_ci_phase0_collector import FakeRunner, valid_freeze
 
 check = confirm.check
 MAIN = "a" * 40
@@ -50,6 +55,29 @@ class Relay(unittest.TestCase):
         ))
         (self.root / check.FREEZE).write_bytes(raw)
         return hashlib.sha256(raw).hexdigest()
+
+    def evidence(self, **changes):
+        """Valid result bytes for the freeze on disk, unless changed."""
+        freeze = parse_pilot_identity_freeze_bytes((self.root / check.FREEZE).read_bytes())
+        sample = valid_freeze()
+        result = collect_validated_phase0_evidence(
+            Path(sample.controller_tree), pilot_freeze=sample,
+            command_runner=FakeRunner(), path_exists=lambda _: False)
+        return phase0_canonical_bytes(replace(result, **{
+            "controller_main_sha": freeze.controller_main_sha,
+            "controller_tree_head_sha": freeze.controller_main_sha,
+            "controller_tree": freeze.controller_tree,
+            "repository": freeze.repository,
+            "pull_request_head_repository": freeze.repository,
+            "pull_request_number": freeze.pull_request_number,
+            "pull_request_head_sha": freeze.target_sha,
+            "workflow_sha": freeze.workflow_sha,
+            "workflow_path": freeze.workflow_path,
+            "runner_name": freeze.runner_name,
+            "environment_generation": freeze.environment_generation,
+            "runner_root": freeze.runner_root,
+            **changes,
+        }))
 
     def git(self, *args):
         self.assertEqual(args[:2], (check.GIT, "--no-optional-locks"))
@@ -93,7 +121,7 @@ class Relay(unittest.TestCase):
             self.assertEqual((digest, preflight_only), (self.digest, False))
             self.assertEqual(self.record_texts(), [f"RUN313/1 {self.digest}\n"])
             self.assertEqual(self.status(), "USED")
-            (self.root / check.SLOT).write_bytes(b"fixture")
+            (self.root / check.SLOT).write_bytes(self.evidence())
             return 0
 
         self.one_shot.side_effect = effect
@@ -102,6 +130,38 @@ class Relay(unittest.TestCase):
         self.assertEqual(self.record_texts(), [f"RUN313/1 {self.digest}\nRESULT 0\n"])
         self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 YES\n")
         (self.root / check.SLOT).unlink()
+        self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+
+    def test_success_needs_a_usable_result_for_this_freeze(self):
+        self.assertEqual(confirm.main(["run", self.digest]), 0)
+        slot = self.root / check.SLOT
+        good = self.evidence()
+        for name, raw in {
+            "empty": b"", "malformed": b"{}\n", "truncated": good[:-20],
+            "not canonical": b" " + good, "oversized": good + b" " * 65536,
+            "blocked": self.evidence(runner_process_count=1),
+            "other target": self.evidence(pull_request_head_sha="3" * 40),
+        }.items():
+            with self.subTest(name):
+                slot.write_bytes(raw)
+                self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+        slot.unlink()
+        slot.mkdir()
+        self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+        slot.rmdir()
+        slot.write_bytes(good)
+        original = Path.open
+
+        def denied(path, *args, **kwargs):
+            if path == slot:
+                raise PermissionError
+            return original(path, *args, **kwargs)
+
+        with patch.object(Path, "open", denied):
+            self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
+        self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 YES\n")
+        self.write_freeze("4" * 40)
+        slot.write_bytes(self.evidence())
         self.assertEqual(self.shown("saved", self.digest), "SAVED313/1 NO\n")
 
     def test_any_check_not_passing_stops(self):

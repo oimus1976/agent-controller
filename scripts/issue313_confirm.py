@@ -19,6 +19,9 @@ if __name__ == "__main__":
     sys.path.append(str(Path(__file__).resolve().parents[1]))
 
 from agent_controller.private_ci_phase0_deferred import write_exclusive
+from agent_controller.private_ci_phase0_evidence import (
+    phase0_freeze_mismatch_reason_codes, validate_phase0_evidence_bytes,
+)
 from agent_controller.private_ci_pilot_identity import parse_pilot_identity_freeze_bytes
 from scripts import collect_private_ci_phase0_with_target_hold as one_shot
 from scripts import issue313_readonly as check
@@ -168,10 +171,17 @@ def run(expected):
 
 
 def saved(expected):
+    """True only if the result can be read back, is valid and is for this freeze."""
     root = Path(check.AUTHORITATIVE_EVIDENCE_ROOT)
     found = records(root, expected)
-    return (bool(found) and found[-1] == _header(expected) + "RESULT 0\n"
-            and not check.slot_free(root))
+    if not found or found[-1] != _header(expected) + "RESULT 0\n":
+        return False
+    raw = check.read_freeze(root)
+    if hashlib.sha256(raw).hexdigest() != expected:
+        return False
+    evidence = validate_phase0_evidence_bytes(check.read_file(root / check.SLOT))
+    return not phase0_freeze_mismatch_reason_codes(
+        evidence, parse_pilot_identity_freeze_bytes(raw))
 
 
 def main(args):
