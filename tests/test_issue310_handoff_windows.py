@@ -195,8 +195,8 @@ function Read-Issue310GitHub($Suffix){
         if($script:Shape -eq 'negative_id'){$Rows[0]=[pscustomobject]@{id=[long]-1}}
         if($script:Shape -eq 'deep_nested'){return ,(,(,$Rows))}
         if($script:Shape -eq 'flat'){return $Rows}
-        # One wrapped Object[] models the observed PowerShell 5.1 response.
-        return ,$Rows
+        # The pipeline consumes one wrapper. Leave one around the page.
+        return ,(,$Rows)
     }
     if($Suffix -match '^issues/(305|216|195)$'){
         $N=[int]$Matches[1]
@@ -204,6 +204,9 @@ function Read-Issue310GitHub($Suffix){
     }
     throw 'UNEXPECTED_API'
 }
+$Nested=Read-Issue310GitHub 'issues/305/comments?per_page=100&page=1'
+if($Nested -isnot [array] -or $Nested.Count -ne 1 -or $Nested[0] -isnot [array] -or
+    $Nested[0].Count -ne 39){throw 'FIXTURE_NOT_SINGLE_WRAPPED'}
 Assert-Issue310Authority $K $P 9999999999 ('a'*64) 123
 $script:Shape='flat'
 Assert-Issue310Authority $K $P 9999999999 ('a'*64) 123
