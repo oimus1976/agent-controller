@@ -50,6 +50,7 @@ from agent_controller.private_ci_live_registration_runtime import (
     canonical_json_bytes,
     parse_plan_bytes,
     plan_bytes,
+    require_runner_version_supported,
     result_payload,
     validate_frozen_plan,
 )
@@ -460,6 +461,7 @@ def command_plan() -> int:
     evidence = validate_phase0_evidence_bytes(phase0_bytes)
     _require_repo_matches_phase0(evidence)
     _require_frozen_target_still_exact(evidence)
+    require_runner_version_supported(_gh_json, evidence.repository)
 
     ast_key, _ = _configure_authority()
     binding = live_registration_binding_from_phase0_evidence_bytes(
@@ -525,6 +527,7 @@ def command_apply(expected_plan_sha256: str) -> int:
     _require_exact_phase0_host(evidence)
     _require_repo_matches_phase0(evidence)
     _require_frozen_target_still_exact(evidence)
+    require_runner_version_supported(_gh_json, evidence.repository)
     _require_live_outputs_absent(actual_plan_sha)
 
     candidate_path = _candidate_path()

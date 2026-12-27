@@ -10,6 +10,7 @@ import time
 import urllib.request
 import zipfile
 from dataclasses import asdict, dataclass
+from datetime import datetime, timedelta, timezone
 from pathlib import Path, PurePosixPath
 from typing import Callable, Optional
 
@@ -40,13 +41,15 @@ from agent_controller.private_ci_runner_readback import (
     read_all_runner_items,
 )
 
-RUNNER_VERSION = "2.337.0"
+RUNNER_VERSION = "2.338.2"
 RUNNER_PACKAGE_URL = (
-    "https://github.com/actions/runner/releases/download/v2.337.0/"
-    "actions-runner-win-x64-2.337.0.zip"
+    "https://github.com/actions/runner/releases/download/v2.338.2/"
+    "actions-runner-win-x64-2.338.2.zip"
 )
-RUNNER_PACKAGE_SHA256 = "1150692afa94e71f872017e254ea55b6eece1eece3fe7e3a6d4c93d0a1b85cfc"
+RUNNER_PACKAGE_SHA256 = "a1f17aa987fc8158bc7521d284912267a0d01b7c2c4684b33c86783b5e8221cc"
 RUNNER_PACKAGE_FILENAME = f"actions-runner-win-x64-{RUNNER_VERSION}.zip"
+# A pilot runs from freeze to its one job over several human steps.
+RUNNER_VERSION_MIN_REMAINING = timedelta(days=7)
 
 PLAN_SCHEMA = "agent-controller.private-ci-live-registration-plan.v2"
 RESULT_SCHEMA = "agent-controller.private-ci-live-registration-result.v3"
@@ -289,6 +292,41 @@ def _default_downloader(url: str, destination: Path) -> None:
 
 def _default_command_runner(*command: str, **kwargs) -> subprocess.CompletedProcess[bytes | str]:
     return subprocess.run(list(command), check=False, **kwargs)
+
+
+def require_runner_version_supported(
+    read_json: Callable[[str], object],
+    repository: str,
+    *,
+    now: Optional[datetime] = None,
+) -> None:
+    """Block when GitHub is about to stop, or has stopped, serving the pinned runner.
+
+    The runner is registered with --disableupdate, so it never updates itself.
+    Past runtime_deprecates_at GitHub still accepts the registration but assigns
+    no job. A null date means that no end is scheduled.
+    """
+    schedule = read_json(
+        f"repos/{repository}/actions/runners/deprecations/{RUNNER_VERSION}"
+    )
+    if type(schedule) is not dict or schedule.get("runner_version") != RUNNER_VERSION:
+        raise RuntimeError("runner version support readback invalid")
+    limit = (now or datetime.now(timezone.utc)) + RUNNER_VERSION_MIN_REMAINING
+    for field in ("registration_deprecates_at", "runtime_deprecates_at"):
+        if field not in schedule:
+            raise RuntimeError("runner version support readback invalid")
+        value = schedule[field]
+        if value is None:
+            continue
+        try:
+            expired = datetime.fromisoformat(value) <= limit
+        except (TypeError, ValueError) as error:
+            raise RuntimeError("runner version support readback invalid") from error
+        if expired:
+            raise RuntimeError(
+                f"runner {RUNNER_VERSION} support has ended or ends too soon: "
+                f"{field}={value}"
+            )
 
 
 def _file_sha256(path: Path) -> str:

@@ -83,6 +83,7 @@ class ApplyOwnershipTests(unittest.TestCase):
                 binding=object(),
             )
             evidence = SimpleNamespace(
+                repository="oimus1976/example-private",
                 host="WOBBUFFET",
                 broker_identity="WOBBUFFET\\c-admin",
             )
@@ -101,6 +102,7 @@ class ApplyOwnershipTests(unittest.TestCase):
                 "_require_exact_phase0_host": {},
                 "_require_repo_matches_phase0": {},
                 "_require_frozen_target_still_exact": {},
+                "require_runner_version_supported": {},
                 "_require_live_outputs_absent": {},
                 "_configure_authority": {"return_value": (b"a" * 32, b"b" * 32)},
                 "_powershell_attestation": {"return_value": object()},
