@@ -13,6 +13,7 @@ from pathlib import Path
 
 from agent_controller.private_ci_live_registration_runtime import (
     authoritative_path,
+    require_runner_version_supported,
 )
 from agent_controller.private_ci_pilot_identity import (
     PRIVATE_CI_BROKER_IDENTITY,
@@ -353,6 +354,7 @@ def main() -> int:
             workflow_sha=workflow_sha,
             trusted_workflow_path=options.workflow_path,
         )
+        require_runner_version_supported(_gh_json, options.repository)
 
         nonce = secrets.token_hex(8)
         freeze = build_fresh_pilot_identity_freeze(

@@ -22,6 +22,8 @@ import unittest
 from pathlib import Path, PureWindowsPath
 from unittest import mock
 
+from agent_controller.private_ci_live_registration_runtime import RUNNER_VERSION
+
 
 SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "create_private_ci_pilot_freeze.py"
 
@@ -44,6 +46,7 @@ PR_NUMBER = 17
 WORKFLOW_PATH = ".github/workflows/private-ci-windows-pilot.yml"
 TARGET_SHA = "1" * 40
 WORKFLOW_SHA = "2" * 40
+RUNNER_SUPPORT = f"repos/{REPOSITORY}/actions/runners/deprecations/{RUNNER_VERSION}"
 CONTROLLER_MAIN = "3" * 40
 CONTROLLER_TREE = PureWindowsPath(r"C:\Users\c-admin\agent-controller-pilot")
 TRUSTED_WORKFLOW = "jobs:\n  pilot:\n    runs-on: private-ci-windows-pilot\n"
@@ -128,6 +131,11 @@ class PilotFreezeBehaviorTests(unittest.TestCase):
                 "encoding": "base64",
                 "content": _b64(HOSTED_WORKFLOW),
             },
+            RUNNER_SUPPORT: {
+                "runner_version": RUNNER_VERSION,
+                "registration_deprecates_at": None,
+                "runtime_deprecates_at": None,
+            },
             f"repos/{REPOSITORY}/actions/runners?per_page=100": {
                 "total_count": 1,
                 "runners": [
@@ -204,6 +212,7 @@ class PilotFreezeBehaviorTests(unittest.TestCase):
             "local_zero_residual",
             f"gh:repos/{REPOSITORY}/pulls/{PR_NUMBER}",
             f"gh:repos/{REPOSITORY}/contents/.github/workflows",
+            f"gh:{RUNNER_SUPPORT}",
             "local_identity_probe",
             f"gh:repos/{REPOSITORY}/actions/runners",
         ]
@@ -355,6 +364,12 @@ class PilotFreezeBehaviorTests(unittest.TestCase):
                 self.github[other]["content"] = _b64(source)
                 self._assert_blocked("workflow runner exclusivity invalid")
                 self.assertNotIn(f"gh:repos/{REPOSITORY}/actions/runners", self.events)
+
+    def test_expired_or_unreadable_runner_version_blocks_write(self):
+        self.github[RUNNER_SUPPORT]["runtime_deprecates_at"] = "2026-12-25T15:32:22Z"
+        self._assert_blocked("support has ended or ends too soon")
+        del self.github[RUNNER_SUPPORT]
+        self._assert_blocked("fresh freeze readback failed")
 
     def test_stale_local_generation_blocks_before_remote_runner_check(self):
         def mark_generation_existing(*args, **kwargs):
