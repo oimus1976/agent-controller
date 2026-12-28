@@ -27,6 +27,47 @@ def document(*rows):
     return {"version": "1.0", "document_kind": "ai-usage-observations", "observations": list(rows)}
 
 
+class SftpDiagnosticsTests(unittest.TestCase):
+    config = dict(openssh_dir="PRIVATE", sftp_key="PRIVATE", sftp_target="PRIVATE",
+                  sftp_dashboard_dir="/PRIVATE/dashboard")
+
+    def test_classifies_only_fixed_labels(self):
+        for detail, label in (
+            ("Could not resolve hostname", "dns"),
+            ("Host key verification failed", "host-key"),
+            ("Load key PRIVATE: Permission denied", "identity"),
+            ("Permission denied (publickey)", "authentication"),
+            ("Connection refused", "connect"),
+            ("Connection timed out", "timeout"),
+            ("remote open: Permission denied", "permission"),
+            ("Connection reset by peer", "disconnect"),
+            ("unrecognized message", "unknown"),
+        ):
+            result = subprocess.CompletedProcess([], 255, "PRIVATE", detail + " PRIVATE")
+            with self.subTest(label=label), patch.object(subprocess, "run", return_value=result) as call:
+                with self.assertLogs(update.LOG, "WARNING") as logs:
+                    with self.assertRaises(update.SftpFailure) as exc:
+                        update.sftp_commands(self.config, Path("."), ["rename PRIVATE PRIVATE"])
+                self.assertEqual(str(exc.exception), f"SFTP failure: {label} (exit 255)")
+                self.assertIn("request=rename", logs.output[0])
+                self.assertNotIn("PRIVATE", str(logs.output))
+                call.assert_called_once()
+
+    def test_timeout_and_local_errors_are_sanitized_before_read_retries(self):
+        for error, label in ((subprocess.TimeoutExpired(["PRIVATE"], 1), "timeout"),
+                             (PermissionError("PRIVATE"), "local-io")):
+            with patch.object(subprocess, "run", side_effect=error) as call:
+                with self.assertLogs(update.LOG, "WARNING") as logs:
+                    with self.assertRaisesRegex(RuntimeError, "Could not verify"):
+                        update.sftp_read_digest(self.config, Path("."), "index.html")
+                self.assertEqual(call.call_count, 3)
+                self.assertEqual(len(logs.output), 3)
+                for entry in logs.output:
+                    self.assertIn("request=get", entry)
+                    self.assertIn(label, entry)
+                    self.assertNotIn("PRIVATE", entry)
+
+
 class ObservationMergeTests(unittest.TestCase):
     def test_timestamp_only_does_not_publish(self):
         old = document(observation("codex", 0.25))
