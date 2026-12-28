@@ -49,18 +49,21 @@ def sftp_category(stderr):
 
 
 def run(argv, cwd, *, data=None, ok=(0,), env=None, timeout=900):
+    program = Path(argv[0]).name.lower()
     try:
         result = subprocess.run(
             argv, cwd=cwd, input=data, encoding="utf-8", errors="replace",
             capture_output=True, timeout=timeout, env=env,
         )
     except (subprocess.TimeoutExpired, OSError) as error:
-        if Path(argv[0]).name.lower() != "sftp.exe":
-            raise
         category = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "local-io"
-        raise SftpFailure(f"SFTP failure: {category}") from None
+        if program == "ssh-keygen.exe":
+            raise SftpFailure(f"Host key preflight: {category}") from None
+        if program == "sftp.exe":
+            raise SftpFailure(f"SFTP failure: {category}") from None
+        raise
     if result.returncode not in ok:
-        if Path(argv[0]).name.lower() == "sftp.exe":
+        if program == "sftp.exe":
             raise SftpFailure(f"SFTP failure: {sftp_category(result.stderr)} (exit {result.returncode})")
         # Diagnostics for the collector and transport can contain private paths.
         raise RuntimeError(f"{Path(argv[0]).stem} step failed (exit {result.returncode})")
@@ -466,7 +469,10 @@ def main():
             handlers.append(logging.FileHandler(args.log_file, encoding="utf-8"))
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
         perform(json.loads(args.config.read_bytes()), apply=args.apply, candidate_file=args.fixture)
-    except (KeyError, ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.error("STOP: %s", type(exc).__name__)
+        return 1
+    except (KeyError, ValueError, RuntimeError) as exc:
         LOG.error("STOP: %s", exc)
         return 1
     return 0

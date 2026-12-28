@@ -31,6 +31,16 @@ class SftpDiagnosticsTests(unittest.TestCase):
     config = dict(openssh_dir="PRIVATE", sftp_key="PRIVATE", sftp_target="PRIVATE",
                   sftp_dashboard_dir="/PRIVATE/dashboard")
 
+    def test_host_key_preflight_never_exposes_command_or_path(self):
+        config = dict(self.config, sftp_target="user@PRIVATE.invalid")
+        for error, label in ((subprocess.TimeoutExpired(["PRIVATE", "-F", "PRIVATE.invalid"], 1), "timeout"),
+                             (PermissionError("PRIVATE"), "local-io")):
+            with patch.object(subprocess, "run", side_effect=error) as call:
+                with self.assertRaises(update.SftpFailure) as exc:
+                    update.verify_server(config, Path("."), [])
+                self.assertEqual(str(exc.exception), f"Host key preflight: {label}")
+                call.assert_called_once()
+
     def test_classifies_only_fixed_labels(self):
         for detail, label in (
             ("Could not resolve hostname", "dns"),
