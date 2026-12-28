@@ -26,12 +26,45 @@ BASIC_URL = "https://oimus.net/dashboard/"
 LOG = logging.getLogger(__name__)
 
 
+class SftpFailure(RuntimeError):
+    """Sanitized error for a failed OpenSSH invocation."""
+
+
+def sftp_category(stderr):
+    # Only fixed labels leave this function. OpenSSH output can contain private data.
+    detail = (stderr or "").casefold()
+    for label, patterns in (
+        ("dns", ("could not resolve hostname", "name or service not known")),
+        ("host-key", ("host key verification failed", "remote host identification has changed")),
+        ("identity", ("load key ", "no such identity", "bad permissions")),
+        ("authentication", ("permission denied (", "authentication failed")),
+        ("connect", ("connection refused", "no route to host", "network is unreachable")),
+        ("timeout", ("timed out", "timeout, server")),
+        ("permission", ("permission denied",)),
+        ("disconnect", ("connection reset", "broken pipe", "connection closed")),
+    ):
+        if any(pattern in detail for pattern in patterns):
+            return label
+    return "unknown"
+
+
 def run(argv, cwd, *, data=None, ok=(0,), env=None, timeout=900):
-    result = subprocess.run(
-        argv, cwd=cwd, input=data, encoding="utf-8", errors="replace",
-        capture_output=True, timeout=timeout, env=env,
-    )
+    program = Path(argv[0]).name.lower()
+    try:
+        result = subprocess.run(
+            argv, cwd=cwd, input=data, encoding="utf-8", errors="replace",
+            capture_output=True, timeout=timeout, env=env,
+        )
+    except (subprocess.TimeoutExpired, OSError) as error:
+        category = "timeout" if isinstance(error, subprocess.TimeoutExpired) else "local-io"
+        if program == "ssh-keygen.exe":
+            raise SftpFailure(f"Host key preflight: {category}") from None
+        if program == "sftp.exe":
+            raise SftpFailure(f"SFTP failure: {category}") from None
+        raise
     if result.returncode not in ok:
+        if program == "sftp.exe":
+            raise SftpFailure(f"SFTP failure: {sftp_category(result.stderr)} (exit {result.returncode})")
         # Diagnostics for the collector and transport can contain private paths.
         raise RuntimeError(f"{Path(argv[0]).stem} step failed (exit {result.returncode})")
     return result
@@ -182,15 +215,22 @@ def sftp_remote_path(config):
 
 def sftp_commands(config, directory, commands, *, require_atomic_rename=False):
     ssh_dir = Path(config["openssh_dir"])
-    result = run([
-        str(ssh_dir / "sftp.exe"), *(["-vv"] if require_atomic_rename else []),
-        "-oBatchMode=yes", "-oPreferredAuthentications=publickey",
-        "-oIdentitiesOnly=yes", "-oIdentityAgent=none", "-oStrictHostKeyChecking=yes",
-        "-oHostKeyAlgorithms=ssh-ed25519",
-        "-oConnectTimeout=12", "-oServerAliveInterval=8", "-oServerAliveCountMax=2",
-        "-i", config["sftp_key"], "-b", "-", config["sftp_target"],
-    ], directory, data="\n".join([f'cd "{sftp_remote_path(config)}"', "pwd", *commands, "bye"]) + "\n",
-        timeout=60 if any(command.startswith("get ") for command in commands) else 120)
+    operation = next((verb for verb in ("get", "put", "rename", "ls")
+                      if any(line.startswith(verb + " ") for line in commands)), "other")
+    try:
+        result = run([
+            str(ssh_dir / "sftp.exe"), *(["-vv"] if require_atomic_rename else []),
+            "-oBatchMode=yes", "-oPreferredAuthentications=publickey",
+            "-oIdentitiesOnly=yes", "-oIdentityAgent=none", "-oStrictHostKeyChecking=yes",
+            "-oHostKeyAlgorithms=ssh-ed25519",
+            "-oConnectTimeout=12", "-oServerAliveInterval=8", "-oServerAliveCountMax=2",
+            "-i", config["sftp_key"], "-b", "-", config["sftp_target"],
+        ], directory, data="\n".join([f'cd "{sftp_remote_path(config)}"', "pwd", *commands, "bye"]) + "\n",
+            timeout=60 if any(command.startswith("get ") for command in commands) else 120)
+    except SftpFailure as error:
+        # Reconciliation may recover this call. Log the failed attempt before retrying reads.
+        LOG.warning("SFTP request=%s: %s", operation, error)
+        raise
     if require_atomic_rename and not re.search(
         r'Server supports extension "posix-rename@openssh\.com" revision 1\b', result.stderr
     ):
@@ -429,7 +469,10 @@ def main():
             handlers.append(logging.FileHandler(args.log_file, encoding="utf-8"))
         logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s", handlers=handlers)
         perform(json.loads(args.config.read_bytes()), apply=args.apply, candidate_file=args.fixture)
-    except (KeyError, ValueError, OSError, RuntimeError, subprocess.TimeoutExpired) as exc:
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        LOG.error("STOP: %s", type(exc).__name__)
+        return 1
+    except (KeyError, ValueError, RuntimeError) as exc:
         LOG.error("STOP: %s", exc)
         return 1
     return 0
