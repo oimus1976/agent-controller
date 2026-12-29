@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import asdict, dataclass
 from datetime import datetime
 
@@ -17,7 +18,7 @@ PHASE5_EXPECTED_ACTOR = "oimus1976"
 PHASE5_EXPECTED_STEPS = (
     "Validate frozen workflow, runner, and PR binding",
     "Checkout exact frozen head without persisted credentials",
-    "Verify exact checkout metadata only",
+    "Verify exact checkout before any target code",
 )
 
 
@@ -57,6 +58,20 @@ class Phase5ResultEvidence:
     runner_stderr_sha256: str
     status: str
     completed_at: str
+
+
+def require_phase5_workflow_steps(workflow_text: str) -> None:
+    """Stop before dispatch if the readback could not match this workflow."""
+    names = re.findall(
+        r"^[ ]*- name:[ ]*(.*?)[ ]*\r?$",
+        workflow_text,
+        re.MULTILINE,
+    )
+    for expected_name in PHASE5_EXPECTED_STEPS:
+        if names.count(expected_name) != 1:
+            raise ValueError(
+                "Phase 5 workflow step name mismatch: " + expected_name
+            )
 
 
 def _digest(value: object) -> bool:

@@ -73,7 +73,7 @@ def job_payload(**overrides):
                 "conclusion": "success",
             },
             {
-                "name": "Verify exact checkout metadata only",
+                "name": "Verify exact checkout before any target code",
                 "status": "completed",
                 "conclusion": "success",
             },
@@ -261,7 +261,7 @@ class PrivateCiPhase5ReadbackRedTests(unittest.TestCase):
         expected_steps = (
             "Validate frozen workflow, runner, and PR binding",
             "Checkout exact frozen head without persisted credentials",
-            "Verify exact checkout metadata only",
+            "Verify exact checkout before any target code",
         )
         for step_name in expected_steps:
             with self.subTest(step=step_name):
