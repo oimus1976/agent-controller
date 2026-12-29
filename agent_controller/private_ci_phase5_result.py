@@ -8,6 +8,7 @@ from agent_controller.private_ci_phase4_contract import (
     PrivateCiPilotBinding,
     pilot_binding_reason_codes,
 )
+from agent_controller.private_ci_pilot_identity import _parse_workflow_jobs
 
 
 PHASE5_RESULT_SCHEMA = "agent-controller.private-ci-phase5-result.v1"
@@ -17,7 +18,7 @@ PHASE5_EXPECTED_ACTOR = "oimus1976"
 PHASE5_EXPECTED_STEPS = (
     "Validate frozen workflow, runner, and PR binding",
     "Checkout exact frozen head without persisted credentials",
-    "Verify exact checkout metadata only",
+    "Verify exact checkout before any target code",
 )
 
 
@@ -57,6 +58,26 @@ class Phase5ResultEvidence:
     runner_stderr_sha256: str
     status: str
     completed_at: str
+
+
+def require_phase5_workflow_steps(workflow_text: str) -> None:
+    """Stop before dispatch if the readback could not match this workflow."""
+    jobs = _parse_workflow_jobs("Phase 5 pilot workflow", workflow_text)
+    if list(jobs) != [PHASE5_EXPECTED_JOB_NAME]:
+        raise ValueError("Phase 5 workflow job mismatch")
+    job = jobs[PHASE5_EXPECTED_JOB_NAME]
+    # GitHub reports the job under its display name when it has one.
+    if job.get("name", PHASE5_EXPECTED_JOB_NAME) != PHASE5_EXPECTED_JOB_NAME:
+        raise ValueError("Phase 5 workflow job name mismatch")
+    steps = job.get("steps")
+    if type(steps) is not list or any(type(step) is not dict for step in steps):
+        raise ValueError("Phase 5 workflow job steps invalid")
+    names = [step.get("name") for step in steps]
+    for expected_name in PHASE5_EXPECTED_STEPS:
+        if names.count(expected_name) != 1:
+            raise ValueError(
+                "Phase 5 workflow step name mismatch: " + expected_name
+            )
 
 
 def _digest(value: object) -> bool:

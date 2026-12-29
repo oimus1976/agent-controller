@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import hashlib
 import hmac
 import json
@@ -61,6 +62,7 @@ from agent_controller.private_ci_phase5_result import (
     PHASE5_RESULT_SCHEMA,
     PHASE5_RESULT_STATUS,
     Phase5ResultEvidence,
+    require_phase5_workflow_steps,
     validate_phase5_run_job_readback,
     phase5_result_bytes,
 )
@@ -245,8 +247,18 @@ def _require_repository_pr_workflow_exact(binding) -> None:
         type(workflow) is not dict
         or workflow.get("type") != "file"
         or workflow.get("path") != binding.workflow_path
+        or workflow.get("encoding") != "base64"
+        or type(workflow.get("content")) is not str
     ):
         raise RuntimeError("Phase 5 workflow path drift")
+    try:
+        # GitHub wraps the encoded content with newlines; reject anything else.
+        workflow_text = base64.b64decode(
+            workflow["content"].replace("\n", ""), validate=True
+        ).decode("utf-8")
+    except ValueError as error:
+        raise RuntimeError("Phase 5 workflow content invalid") from error
+    require_phase5_workflow_steps(workflow_text)
 
 
 def _require_remote_binding_exact(binding) -> None:
