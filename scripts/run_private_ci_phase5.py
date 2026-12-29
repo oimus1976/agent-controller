@@ -251,9 +251,14 @@ def _require_repository_pr_workflow_exact(binding) -> None:
         or type(workflow.get("content")) is not str
     ):
         raise RuntimeError("Phase 5 workflow path drift")
-    require_phase5_workflow_steps(
-        base64.b64decode(workflow["content"]).decode("utf-8")
-    )
+    try:
+        # GitHub wraps the encoded content with newlines; reject anything else.
+        workflow_text = base64.b64decode(
+            workflow["content"].replace("\n", ""), validate=True
+        ).decode("utf-8")
+    except ValueError as error:
+        raise RuntimeError("Phase 5 workflow content invalid") from error
+    require_phase5_workflow_steps(workflow_text)
 
 
 def _require_remote_binding_exact(binding) -> None:

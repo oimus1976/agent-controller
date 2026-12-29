@@ -78,6 +78,45 @@ class Phase5WorkflowStepTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "workflow path drift"):
                     self.check(text, **overrides)
 
+    def test_names_outside_the_job_steps_do_not_count(self):
+        # Codex review on #361: the names only appear inside a block scalar.
+        notes = "".join(f"        - name: {n}\n" for n in PHASE5_EXPECTED_STEPS)
+        text = workflow_text(["Build Core"]).replace(
+            "    steps:\n", "    env:\n      NOTES: |\n" + notes + "    steps:\n"
+        )
+        with self.assertRaisesRegex(ValueError, "step name mismatch"):
+            self.check(text)
+
+    def test_unexpected_job_shape_stops_before_dispatch(self):
+        good = workflow_text(PHASE5_EXPECTED_STEPS)
+        job = "  exact-head-windows-pilot:\n"
+        for text in (
+            good.replace(job, "  other-job:\n"),
+            good.replace(job, job + "    name: Another name\n"),
+            good + "  second-job:\n    steps: []\n",
+            "jobs:\n" + job + "    steps: none\n",
+            "jobs:\n" + job + "    steps: [text]\n",
+            "jobs: [\n",
+            "",
+        ):
+            with self.subTest(text=text):
+                with self.assertRaises(ValueError):
+                    self.check(text)
+
+    def test_malformed_content_stops_before_dispatch(self):
+        good = base64.encodebytes(
+            workflow_text(PHASE5_EXPECTED_STEPS).encode("utf-8")
+        ).decode("ascii")
+        for content in (
+            good + "!@#$",
+            "!" + good,
+            good.rstrip("=\n") + "=====",
+            base64.b64encode(b"\xff\xfe").decode("ascii"),
+        ):
+            with self.subTest(content=content[-12:]):
+                with self.assertRaisesRegex(RuntimeError, "content invalid"):
+                    self.check("", content=content)
+
 
 if __name__ == "__main__":
     unittest.main()
