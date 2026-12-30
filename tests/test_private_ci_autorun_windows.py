@@ -52,7 +52,7 @@ class MachineTests(unittest.TestCase):
             stream.write("x")
         os.chmod(deep + "\\object", 0o444)
         subprocess.run(["cmd.exe", "/c", "mklink", "/J", str(job / "link"), str(outside)], check=True, capture_output=True)
-        autorun.Machine(permission(), self.root, self.root).remove(job)
+        self.assertEqual(autorun.main(["remove-folder", str(job)]), 0)
         self.assertFalse(job.exists())
         self.assertEqual((outside / "keep.txt").read_text(), "keep")
 
@@ -90,6 +90,10 @@ class MachineTests(unittest.TestCase):
                 'cd /d "%~dp0"',
                 "whoami> who.txt",
                 "echo %ACTIONS_RUNNER_INPUT_JITCONFIG%> got.txt",
+                # A tested program may keep a folder for its own account only.
+                "mkdir _work\\closed",
+                "echo x> _work\\closed\\file.txt",
+                'icacls.exe _work\\closed /inheritance:r /grant:r "%USERNAME%:(OI)(CI)F" >NUL',
                 'start "" /b ping.exe -n 600 127.0.0.1 >NUL',
                 # WMI starts this one outside the job object.
                 "powershell.exe -NoProfile -Command \"(Invoke-CimMethod -ClassName Win32_Process -MethodName Create"
@@ -122,6 +126,12 @@ class MachineTests(unittest.TestCase):
         machine.end_account_processes()
         self.assertNotIn(str(escaped), self.tasks(escaped))
         deadline = time.monotonic() + 60
+        while machine.account_in_use() and time.monotonic() < deadline:
+            time.sleep(0.5)
+        self.assertFalse(machine.account_in_use())
+        with self.assertRaises(PermissionError):
+            os.listdir(job / "_work" / "closed")
+        machine.remove_as_target(job)
         while machine.account_in_use() and time.monotonic() < deadline:
             time.sleep(0.5)
         self.assertFalse(machine.account_in_use())

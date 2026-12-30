@@ -135,6 +135,7 @@ class FakeMachine:
         self.in_use, self.process, self.remove_error = False, FakeProcess(), None
         self.sweep_error, self.swept = None, False
         self.fetch_error, self.logs_saved = None, False
+        self.locked = False
 
     def account_in_use(self):
         return self.in_use
@@ -146,6 +147,7 @@ class FakeMachine:
 
     def prepare(self, job_dir, package):
         job_dir.mkdir()
+        self.locked = True
 
     def start_runner(self, job_dir, jit_config):
         return self.process
@@ -155,12 +157,18 @@ class FakeMachine:
         if self.sweep_error:
             raise self.sweep_error
 
+    def remove_as_target(self, job_dir):
+        # Before the sweep, a process of the job could lock the folder again.
+        self.locked = not self.swept
+
     def save_logs(self, job_dir):
         self.logs_saved = job_dir.exists()
 
     def remove(self, job_dir):
         if self.remove_error:
             raise self.remove_error
+        if self.locked:
+            raise PermissionError("closed for the broker")
         if job_dir.exists():
             job_dir.rmdir()
 
@@ -392,6 +400,19 @@ class PermissionTests(unittest.TestCase):
                 autorun.load_permission(path, host="HOST", now=NOW)
             with self.assertRaises(autorun.Stop):
                 autorun.load_permission(path.with_name("missing"), host="HOST", now=NOW)
+
+
+class RemoveAsTargetTests(unittest.TestCase):
+    def test_only_a_hanging_removal_stops_here(self):
+        with tempfile.TemporaryDirectory() as folder:
+            machine = autorun.Machine(permission(), Path(folder), Path(folder))
+            for code in (0, 1, None):
+                process = mock.Mock(**{"exit_code.return_value": code})
+                with self.subTest(code), mock.patch.object(machine, "_launch", return_value=process) as launch:
+                    with self.assertRaises(autorun.Stop) if code is None else contextlib.nullcontext():
+                        machine.remove_as_target(Path(folder))
+                    process.end.assert_called_once_with()
+                    self.assertIn(f'remove-folder "{folder}"', launch.call_args.args[0])
 
 
 class CommandTests(unittest.TestCase):
