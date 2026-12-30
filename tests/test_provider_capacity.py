@@ -3,6 +3,7 @@ import unittest
 
 from agent_controller.provider_capacity import (
     CapacityObservationSource,
+    DeferredProvider,
     ProviderAvailability,
     ProviderCandidate,
     ProviderCapacityObservation,
@@ -92,6 +93,47 @@ class ProviderCapacityObservationTests(unittest.TestCase):
                 source=CapacityObservationSource.UNKNOWN,
             )
 
+    def test_invalid_observed_at_is_rejected_at_construction(self):
+        for value, message in (
+            (None, "observed_at must be nonempty"),
+            ("", "observed_at must be nonempty"),
+            (" \t\n", "observed_at must be nonempty"),
+            ("not-a-timestamp", "observed_at must be ISO-8601"),
+            ("2026-09-04T16:45:00", "observed_at must include a timezone offset"),
+        ):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, message):
+                    observation("codex", ProviderAvailability.UNKNOWN, observed_at=value)
+
+    def test_reset_at_remains_optional(self):
+        item = observation("codex", ProviderAvailability.UNKNOWN, reset_at=None)
+        self.assertIsNone(item.reset_at)
+
+    def test_blank_required_strings_are_rejected_at_construction(self):
+        valid = {
+            **BINDING,
+            "provider": "codex",
+            "observed_at": "2026-09-04T16:45:00+09:00",
+            "availability": ProviderAvailability.AVAILABLE,
+            "source": CapacityObservationSource.OPERATOR_OBSERVED,
+            "remaining_capacity": 9,
+            "capacity_unit": "percent",
+        }
+        ProviderCapacityObservation(**valid)
+        for field_name in (*BINDING, "provider", "capacity_unit"):
+            for value in ("", "   ", "\t\n", "\u3000"):
+                with self.subTest(field_name=field_name, value=value):
+                    with self.assertRaisesRegex(ValueError, f"{field_name} must be nonempty"):
+                        ProviderCapacityObservation(**{**valid, field_name: value})
+
+    def test_blank_provider_is_rejected_for_candidate_and_deferral(self):
+        for value in ("", "   ", "\t\n"):
+            with self.subTest(value=value):
+                with self.assertRaisesRegex(ValueError, "provider must be nonempty"):
+                    ProviderCandidate(value, True)
+                with self.assertRaisesRegex(ValueError, "provider must be nonempty"):
+                    DeferredProvider(value, ProviderDeferralReason.CAPACITY_EXHAUSTED)
+
 
 class ProviderRecommendationTests(unittest.TestCase):
     def recommend(self, candidates, observations, **kwargs):
@@ -108,6 +150,21 @@ class ProviderRecommendationTests(unittest.TestCase):
     @staticmethod
     def deferred_pairs(result):
         return [(item.provider, item.reason) for item in result.deferred]
+
+    def test_blank_recommendation_identifiers_are_rejected(self):
+        for field_name in (*BINDING, "reserved_independent_review_provider"):
+            with self.subTest(field_name=field_name):
+                with self.assertRaisesRegex(ValueError, f"{field_name} must be nonempty"):
+                    recommend_provider(
+                        **{
+                            **BINDING,
+                            "decision_at": DECISION_AT,
+                            "candidates": [ProviderCandidate("codex", True)],
+                            "capacity_observations": [],
+                            "max_observation_validity_seconds": 7200.0,
+                            field_name: "   ",
+                        }
+                    )
 
     def test_codex_exhausted_recommends_jules(self):
         result = self.recommend(

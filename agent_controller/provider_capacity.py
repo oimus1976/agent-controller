@@ -33,7 +33,7 @@ class ProviderDeferralReason(str, Enum):
 
 
 def _require_nonempty_string(name: str, value: object) -> str:
-    if not isinstance(value, str) or not value:
+    if not isinstance(value, str) or not value.strip():
         raise ValueError(f"{name} must be nonempty")
     return value
 
@@ -80,7 +80,7 @@ class ProviderCapacityObservation:
             "provider",
         ):
             _require_nonempty_string(field_name, getattr(self, field_name))
-        _require_aware_iso8601("observed_at", self.observed_at)
+        _parse_aware_iso8601("observed_at", self.observed_at)
         _require_aware_iso8601("reset_at", self.reset_at)
         if not isinstance(self.availability, ProviderAvailability):
             raise TypeError("availability must be ProviderAvailability")
