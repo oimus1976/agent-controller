@@ -135,6 +135,7 @@ class FakeMachine:
         self.in_use, self.process, self.remove_error = False, FakeProcess(), None
         self.sweep_error, self.swept = None, False
         self.fetch_error, self.logs_saved = None, False
+        self.locked = False
 
     def account_in_use(self):
         return self.in_use
@@ -146,6 +147,7 @@ class FakeMachine:
 
     def prepare(self, job_dir, package):
         job_dir.mkdir()
+        self.locked = True
 
     def start_runner(self, job_dir, jit_config):
         return self.process
@@ -155,12 +157,18 @@ class FakeMachine:
         if self.sweep_error:
             raise self.sweep_error
 
+    def unlock(self, job_dir):
+        # Before the sweep, a process of the job could lock the folder again.
+        self.locked = not self.swept
+
     def save_logs(self, job_dir):
         self.logs_saved = job_dir.exists()
 
     def remove(self, job_dir):
         if self.remove_error:
             raise self.remove_error
+        if self.locked:
+            raise PermissionError("closed for the broker")
         if job_dir.exists():
             job_dir.rmdir()
 

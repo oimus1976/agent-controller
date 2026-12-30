@@ -508,6 +508,19 @@ class Machine:
         if code != 0:
             raise Stop("専用アカウントのプロセスを全て終了できません")
 
+    def unlock(self, job_dir: Path) -> None:
+        """Give the broker access again to folders that the job closed for others.
+
+        Only their owner, the target account, may do that. Whatever stays closed
+        makes ``remove`` fail, so the exit code does not matter here.
+        """
+        if job_dir.exists():
+            process = self._launch(f'icacls.exe "\\\\?\\{job_dir}\\*" /reset /T /C /Q /L', self.program.parent)
+            try:
+                process.exit_code(CLEANUP_TIMEOUT)
+            finally:
+                process.end()
+
     def save_logs(self, job_dir: Path) -> None:
         """Keep the runner's own logs of an uncertain job; clean-up deletes the rest."""
         target = self.packages.parent / "logs" / job_dir.name
@@ -728,6 +741,7 @@ class Autorun:
 
     def _clean_up_machine(self, record: dict) -> None:
         self.machine.end_account_processes()
+        self.machine.unlock(self.job_dir(record))
         self._wait(lambda: not self.machine.account_in_use(), CLEANUP_TIMEOUT, "専用アカウントのプロセスが残っています")
         self.machine.remove(self.job_dir(record))
 
