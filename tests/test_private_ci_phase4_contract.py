@@ -346,7 +346,7 @@ class PrivateCiPhase4CandidateRedTests(unittest.TestCase):
             handoff.registration_plan_sha256,
             probe_sha,
             "Invoke-PrivateCiPhase4TargetProbe.ps1",
-            "Import-Clixml -LiteralPath $BridgeTargetCredentialPath",
+            "$BridgeTargetCredential = Import-Clixml -LiteralPath 'C:\\",
             "Copy-Item",
             "icacls.exe",
             "$BridgeChild = [System.Diagnostics.Process]::Start((New-Object -TypeName System.Diagnostics.ProcessStartInfo -Property @{",

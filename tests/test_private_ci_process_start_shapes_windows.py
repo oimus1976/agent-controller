@@ -231,22 +231,17 @@ class PrivateCiProcessStartShapeWindowsTests(_AnnotatedTestCase):
 
         stored = "\n".join(stored_credential_lines("Phase 4")) + "\n"
         self.assertEqual(self.effects(stored), set())
-        read = "Import-Clixml -LiteralPath $BridgeTargetCredentialPath"
+        read = f"Import-Clixml -LiteralPath '{path}'"
         variants = {
-            "other path": swap(stored, path, "C:\\x\\other.clixml"),
-            "inline path": swap(stored, read, f"Import-Clixml -LiteralPath '{path}'"),
+            "other path": swap(stored, read, "Import-Clixml -LiteralPath 'C:\\x\\other.clixml'"),
+            "path in a variable": f"$Path = '{path}'\n" + swap(stored, read, "Import-Clixml -LiteralPath $Path"),
+            "expandable path": swap(stored, read, read.replace("'", '"').replace("ac-runner", "$Name")),
             "wildcard parameter": swap(stored, read, read.replace("-LiteralPath", "-Path")),
             "extra argument": swap(stored, read, read + " -First 1"),
+            "splatted argument": swap(stored, read, read + " @Options"),
             "other variable": swap(stored, "$BridgeTargetCredential = ", "$Other = "),
             "qualified command": swap(stored, read, "C:\\x\\" + read),
             "nested read": swap(stored, "$BridgeTargetCredential = " + read, "if ($true) { $BridgeTargetCredential = " + read + " }"),
-            "rebound path": stored + "$BridgeTargetCredentialPath = 'C:\\x\\other.clixml'\n",
-            "out-variable path": swap(
-                stored,
-                "$BridgeTargetCredential = " + read,
-                "Write-Output 'C:\\x\\other.clixml' -OutVariable BridgeTargetCredentialPath\n$BridgeTargetCredential = " + read,
-            ),
-            "loop path": stored + "foreach ($BridgeTargetCredentialPath in @('x')) {}\n",
             "dialog": swap(stored, read, "Get-Credential"),
         }
         for label, variant in variants.items():

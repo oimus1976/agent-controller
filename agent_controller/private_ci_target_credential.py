@@ -21,9 +21,8 @@ TARGET_CREDENTIAL_VALID = "TARGET_CREDENTIAL_VALID"
 def stored_credential_lines(phase: str) -> list[str]:
     """Render the one credential load the operator-step AST gate accepts."""
     return [
-        f"$BridgeTargetCredentialPath = '{TARGET_CREDENTIAL_STORE_PATH}'",
-        f"if (-not (Test-Path -LiteralPath $BridgeTargetCredentialPath -PathType Leaf)) {{ throw '{phase} stored target credential is missing' }}",
-        "$BridgeTargetCredential = Import-Clixml -LiteralPath $BridgeTargetCredentialPath",
+        f"if (-not (Test-Path -LiteralPath '{TARGET_CREDENTIAL_STORE_PATH}' -PathType Leaf)) {{ throw '{phase} stored target credential is missing' }}",
+        f"$BridgeTargetCredential = Import-Clixml -LiteralPath '{TARGET_CREDENTIAL_STORE_PATH}'",
         f"if ($BridgeTargetCredential -isnot [System.Management.Automation.PSCredential]) {{ throw '{phase} stored target credential is invalid' }}",
         f"if ($BridgeTargetCredential.UserName -ine $BridgeQualifiedTargetIdentity) {{ throw '{phase} target credential identity mismatch' }}",
     ]

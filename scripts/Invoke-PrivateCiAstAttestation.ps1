@@ -468,28 +468,8 @@ function Test-StringValue {
     )
 }
 
-# True when the variable is bound exactly once in the whole candidate, by a
-# root-level assignment of this string literal.
-function Test-SingleRootLiteralBinding {
-    param([string]$Name, [string]$Value)
-
-    $Found = @($AssignmentAsts | Where-Object {
-        @($_.Left.FindAll({ param($N) $N -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object {
-            (Get-NormalizedVariableUserPath -UserPath $_.VariablePath.UserPath) -ieq $Name
-        }).Count -gt 0
-    })
-    if ($Found.Count -ne 1 -or (Get-PlainVariableName -Node $Found[0].Left) -ine $Name -or $RootStatements -notcontains $Found[0]) { return $false }
-    foreach ($ForEach in $ForEachAsts) {
-        if ((Get-NormalizedVariableUserPath -UserPath $ForEach.Variable.VariablePath.UserPath) -ieq $Name) { return $false }
-    }
-    foreach ($Parameter in $ParameterAsts) {
-        if ((Get-NormalizedVariableUserPath -UserPath $Parameter.Name.VariablePath.UserPath) -ieq $Name) { return $false }
-    }
-    return (Test-StringValue -Expression (Get-ProcessStartInfoValueExpression -Statement $Found[0].Right) -Value $Value)
-}
-
-# #362: the only credential source is the broker's DPAPI store, read as
-# $BridgeTargetCredential = Import-Clixml -LiteralPath $BridgeTargetCredentialPath
+# #362: the only credential source is the broker's DPAPI store. The path must be
+# an inline literal, so no variable exists that a later statement could rebind.
 function Test-StoredCredentialRead {
     param($CommandAst)
 
@@ -499,21 +479,14 @@ function Test-StoredCredentialRead {
         $Elements.Count -ne 3 -or
         $CommandAst.Redirections.Count -ne 0 -or
         -not (Test-PlainParameterElement -Element $Elements[1] -Name 'LiteralPath') -or
-        -not (Test-VariableValue -Expression $Elements[2] -Name 'BridgeTargetCredentialPath')
+        -not (Test-StringValue -Expression $Elements[2] -Value 'C:\Users\c-admin\.agent-controller\private-ci\ac-runner.credential.clixml')
     ) {
         return $false
-    }
-    # -OutVariable and its kin can rebind the path without an assignment.
-    foreach ($Command in $CommandAsts) {
-        foreach ($Element in $Command.CommandElements) {
-            if (Test-VariableBindingParameter -Element $Element) { return $false }
-        }
     }
     $Assignment = Get-DirectRootAssignment -Node $CommandAst
     return (
         $null -ne $Assignment -and
-        (Get-PlainVariableName -Node $Assignment.Left) -ieq 'BridgeTargetCredential' -and
-        (Test-SingleRootLiteralBinding -Name 'BridgeTargetCredentialPath' -Value 'C:\Users\c-admin\.agent-controller\private-ci\ac-runner.credential.clixml')
+        (Get-PlainVariableName -Node $Assignment.Left) -ieq 'BridgeTargetCredential'
     )
 }
 
@@ -600,7 +573,20 @@ function Test-ProcessStartInfoShape {
         if (-not (Test-KeySet -Values $Values -ExpectedKeys @('filename', 'arguments', 'useshellexecute', 'createnowindow', 'redirectstandardoutput', 'redirectstandarderror'))) { return $false }
         # Executable binding must be one unscoped root literal, with no nearby
         # rebinding. Canonical candidate comparison owns complete payload flow.
-        if (-not (Test-SingleRootLiteralBinding -Name 'BridgeTrustedGhPath' -Value 'C:\Program Files\GitHub CLI\gh.exe')) { return $false }
+        $GhBindings = @($AssignmentAsts | Where-Object {
+            @($_.Left.FindAll({ param($N) $N -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object {
+                (Get-NormalizedVariableUserPath -UserPath $_.VariablePath.UserPath) -ieq 'BridgeTrustedGhPath'
+            }).Count -gt 0
+        })
+        if ($GhBindings.Count -ne 1 -or (Get-PlainVariableName -Node $GhBindings[0].Left) -ine 'BridgeTrustedGhPath' -or $RootStatements -notcontains $GhBindings[0]) { return $false }
+        foreach ($ForEach in $ForEachAsts) {
+            if ((Get-NormalizedVariableUserPath -UserPath $ForEach.Variable.VariablePath.UserPath) -ieq 'BridgeTrustedGhPath') { return $false }
+        }
+        foreach ($Parameter in $ParameterAsts) {
+            if ((Get-NormalizedVariableUserPath -UserPath $Parameter.Name.VariablePath.UserPath) -ieq 'BridgeTrustedGhPath') { return $false }
+        }
+        $GhValue = Get-ProcessStartInfoValueExpression -Statement $GhBindings[0].Right
+        if (-not (Test-StringValue -Expression $GhValue -Value 'C:\Program Files\GitHub CLI\gh.exe')) { return $false }
         $ExpectedArguments = 'api --method GET -H "X-GitHub-Api-Version: 2026-03-10" "repos/' + $Bindings['BridgeRepository'] + '/actions/runners?per_page=100"'
         return (
             (Test-VariableValue -Expression $Values['filename'] -Name 'BridgeTrustedGhPath') -and
