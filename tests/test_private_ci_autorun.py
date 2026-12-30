@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import importlib.util
+import io
 import json
 import os
 import re
@@ -132,7 +133,7 @@ class FakeProcess:
 class FakeMachine:
     def __init__(self):
         self.in_use, self.process, self.remove_error = False, FakeProcess(), None
-        self.sweep_error = None
+        self.sweep_error, self.swept = None, False
         self.fetch_error, self.logs_saved = None, False
 
     def account_in_use(self):
@@ -150,6 +151,7 @@ class FakeMachine:
         return self.process
 
     def end_account_processes(self):
+        self.swept = True
         if self.sweep_error:
             raise self.sweep_error
 
@@ -309,6 +311,23 @@ class AutorunTests(unittest.TestCase):
         self.machine.sweep_error = autorun.Stop("alive")
         self.assert_stopped(self.tick(), effects=[DISPATCH, "register"])
 
+    def test_unreadable_github_does_not_leave_processes_or_files(self):
+        machine, start = self.machine, self.machine.start_runner
+
+        def offline(job_dir, jit_config):
+            self.github.fail = {"run", "runners"}
+            return start(job_dir, jit_config)
+
+        machine.start_runner = offline
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register"])
+        self.assertTrue(machine.swept)
+        self.assertEqual(list(self.jobs.iterdir()), [])
+
+    def test_a_local_problem_does_not_leave_a_registration(self):
+        self.github.fail = {"create_runner"}
+        self.machine.sweep_error = autorun.Stop("alive")
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register", "cancel", "deregister"])
+
     def test_an_endless_job_is_cancelled_and_stops(self):
         self.github.never_completes = True
         machine, process = self.machine, self.machine.process
@@ -379,7 +398,8 @@ class CommandTests(unittest.TestCase):
     @unittest.skipUnless(os.name == "nt", "Windows only")
     def test_only_the_elevated_setup_can_resume(self):
         with mock.patch.object(autorun, "_elevated", return_value=False), mock.patch.object(
-            autorun, "single_instance", side_effect=AssertionError("must not touch any state")):
+            autorun, "single_instance", side_effect=AssertionError("must not touch any state")
+        ), contextlib.redirect_stdout(io.StringIO()):
             self.assertEqual(autorun.main(["recover"]), 1)
 
 

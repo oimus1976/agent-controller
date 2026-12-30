@@ -710,7 +710,28 @@ class Autorun:
             self.sleep(interval)
 
     def clean_up(self, record: dict) -> None:
-        """Remove what this job created and prove that nothing is left."""
+        """Remove what this job created and prove that nothing is left.
+
+        Both halves always run: an unreadable GitHub must not leave processes
+        behind here, and a problem here must not leave a registration there.
+        """
+        errors = []
+        for part in (self._clean_up_machine, self._clean_up_github):
+            try:
+                part(record)
+            except Exception as error:
+                errors.append(error)
+        if len(errors) == 1:
+            raise errors[0]
+        if errors:
+            raise Stop(" / ".join(str(error) for error in errors))
+
+    def _clean_up_machine(self, record: dict) -> None:
+        self.machine.end_account_processes()
+        self._wait(lambda: not self.machine.account_in_use(), CLEANUP_TIMEOUT, "専用アカウントのプロセスが残っています")
+        self.machine.remove(self.job_dir(record))
+
+    def _clean_up_github(self, record: dict) -> None:
         github, name, run_id = self.github, record["runner_name"], record["run_id"]
         if run_id is not None:
             if self._wait(lambda: github.run(run_id), CLEANUP_TIMEOUT, "ジョブの状態を読めません")["status"] != "completed":
@@ -726,9 +747,6 @@ class Autorun:
             return True
 
         self._wait(unregistered, CLEANUP_TIMEOUT, "ランナーの登録を解除できません")
-        self.machine.end_account_processes()
-        self._wait(lambda: not self.machine.account_in_use(), CLEANUP_TIMEOUT, "専用アカウントのプロセスが残っています")
-        self.machine.remove(self.job_dir(record))
         if run_id is None and self._wait(lambda: [github.active_runs()], CLEANUP_TIMEOUT, "ジョブの状態を読めません")[0]:
             raise Stop("起動したか分からないジョブが残っています")
 
