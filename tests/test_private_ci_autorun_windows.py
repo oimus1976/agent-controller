@@ -4,6 +4,7 @@ from __future__ import annotations
 import ctypes
 import os
 import secrets
+import shutil
 import subprocess
 import tempfile
 import time
@@ -24,7 +25,13 @@ class MachineTests(unittest.TestCase):
     def powershell(self, script):
         return subprocess.run(
             ["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script],
-            check=True, capture_output=True, text=True).stdout.strip()
+            check=True, capture_output=True, text=True,
+            # PowerShell 7's module path, inherited in CI, breaks Windows PowerShell 5.1.
+            env={k: v for k, v in os.environ.items() if k.upper() != "PSMODULEPATH"}).stdout.strip()
+
+    def tasks(self, pid):
+        return subprocess.run(
+            ["tasklist.exe", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], check=True, capture_output=True, text=True).stdout
 
     def test_credential_store_round_trip(self):
         store = self.root / "test.clixml"
@@ -60,7 +67,10 @@ class MachineTests(unittest.TestCase):
         "creates a local account; hosted CI only")
     def test_whole_process_tree_of_another_account_ends(self):
         name, password = "ac-test-" + secrets.token_hex(3), secrets.token_hex(10) + "Aa1!"
-        subprocess.run(["net.exe", "user", name, password, "/add"], check=True, capture_output=True)
+        self.powershell(
+            "$ErrorActionPreference = 'Stop'; "
+            f"New-LocalUser -Name '{name}' -Password (ConvertTo-SecureString '{password}' -AsPlainText -Force) | Out-Null; "
+            f"Add-LocalGroupMember -SID 'S-1-5-32-545' -Member '{name}'")
         self.addCleanup(subprocess.run, ["net.exe", "user", name, "/delete"], capture_output=True)
         sid = self.powershell(f"(Get-LocalUser {name}).SID.Value")
         store = self.root / "account.clixml"
@@ -81,6 +91,9 @@ class MachineTests(unittest.TestCase):
                 "whoami> who.txt",
                 "echo %ACTIONS_RUNNER_INPUT_JITCONFIG%> got.txt",
                 'start "" /b ping.exe -n 600 127.0.0.1 >NUL',
+                # WMI starts this one outside the job object.
+                "powershell.exe -NoProfile -Command \"(Invoke-CimMethod -ClassName Win32_Process -MethodName Create"
+                " -Arguments @{CommandLine='ping.exe -n 601 127.0.0.1'}).ProcessId\"> escaped.txt",
                 "echo ready> ready.txt",
                 "ping.exe -n 600 127.0.0.1 >NUL",
             ]))
@@ -102,6 +115,12 @@ class MachineTests(unittest.TestCase):
             self.assertFalse((job / "jit").exists())
         finally:
             process.end()
+        escaped = int((job / "escaped.txt").read_text())
+        self.assertIn(str(escaped), self.tasks(escaped))
+        machine.program = jobs / "private_ci_autorun.py"
+        shutil.copyfile(autorun.__spec__.origin, machine.program)
+        machine.end_account_processes()
+        self.assertNotIn(str(escaped), self.tasks(escaped))
         deadline = time.monotonic() + 60
         while machine.account_in_use() and time.monotonic() < deadline:
             time.sleep(0.5)

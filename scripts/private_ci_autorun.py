@@ -1,8 +1,8 @@
 """Unattended private Windows CI inside one standing owner permission (#362).
 
 A scheduled task calls ``tick`` every few minutes. One tick starts at most one
-job: it registers a one-job (JIT) runner, dispatches the pinned workflow for an
-open Draft PR head that has not run yet, waits, and removes everything again.
+job: it dispatches the pinned workflow for an open Draft PR head that has not
+run yet, registers a one-job (JIT) runner for it, waits, and removes everything.
 The permission file limits it to one repository, one workflow version, a daily
 count and an expiry date. Only an administrator can write that file.
 
@@ -40,7 +40,7 @@ RUNNER_PREFIX = "ac-ci-"
 MAX_DAILY_LIMIT = 10
 MAX_DAYS = 90
 ACTIVE_STATUSES = ("queued", "in_progress", "requested", "waiting", "pending")
-ONLINE_TIMEOUT = 120
+PICKUP_TIMEOUT = 180
 RUN_TIMEOUT = 20 * 60
 CLEANUP_TIMEOUT = 120
 READ_FAILURES_BEFORE_NOTICE = 6
@@ -303,6 +303,7 @@ class ContainedProcess:
             "TerminateProcess": [wintypes.HANDLE, wintypes.UINT],
             "ResumeThread": [wintypes.HANDLE],
             "WaitForSingleObject": [wintypes.HANDLE, wintypes.DWORD],
+            "GetExitCodeProcess": [wintypes.HANDLE, ctypes.c_void_p],
             "CloseHandle": [wintypes.HANDLE],
         }.items():
             getattr(kernel, name).argtypes = arguments
@@ -355,6 +356,13 @@ class ContainedProcess:
         self._check(self._kernel.QueryInformationJobObject(self._job, 1, ctypes.byref(value), ctypes.sizeof(value), None))
         return value.ActiveProcesses
 
+    def exit_code(self, timeout: float) -> int | None:
+        if self._kernel.WaitForSingleObject(self._process, int(timeout * 1000)) != 0:
+            return None
+        value = wintypes.DWORD()
+        self._check(self._kernel.GetExitCodeProcess(self._process, ctypes.byref(value)))
+        return value.value
+
     def end(self) -> None:
         """Kill the whole tree and prove that nothing of it still runs."""
         try:
@@ -374,7 +382,53 @@ class ContainedProcess:
         self._process = self._job = None
 
 
+class _ProcessInfo(ctypes.Structure):
+    _fields_ = [
+        ("SessionId", wintypes.DWORD), ("ProcessId", wintypes.DWORD),
+        ("ProcessName", wintypes.LPWSTR), ("UserSid", ctypes.c_void_p),
+    ]
+
+
+def end_own_processes(timeout: float = 30) -> bool:
+    """End every other process of the current account; True when none is left.
+
+    Runs as the target account. A job can start processes outside its job object
+    (for example through WMI), and the broker cannot see who owns those.
+    """
+    sessions = ctypes.WinDLL("wtsapi32", use_last_error=True)
+    sessions.WTSFreeMemory.argtypes = [ctypes.c_void_p]
+    equal = ctypes.WinDLL("advapi32").EqualSid
+    equal.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel = ctypes.WinDLL("kernel32")
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    deadline = time.monotonic() + timeout
+    while True:
+        items, count = ctypes.POINTER(_ProcessInfo)(), wintypes.DWORD()
+        if not sessions.WTSEnumerateProcessesW(None, 0, 1, ctypes.byref(items), ctypes.byref(count)):
+            raise ctypes.WinError(ctypes.get_last_error())
+        try:
+            owners = {items[i].ProcessId: items[i].UserSid for i in range(count.value)}
+            own = owners[os.getpid()]
+            others = [pid for pid, sid in owners.items() if sid and pid != os.getpid() and equal(sid, own)]
+        finally:
+            sessions.WTSFreeMemory(items)
+        if not others:
+            return True
+        if time.monotonic() > deadline:
+            return False
+        for pid in others:
+            handle = kernel.OpenProcess(1, False, pid)  # PROCESS_TERMINATE
+            if handle:
+                kernel.TerminateProcess(handle, 1)
+                kernel.CloseHandle(handle)
+        time.sleep(0.5)
+
+
 class Machine:
+    program = Path(__file__).resolve()
+
     def __init__(self, permission: dict, state: Path, credential: Path) -> None:
         self.permission = permission
         self.packages = state / "packages"
@@ -431,16 +485,28 @@ class Machine:
         # The launch call limits a command line to 1024 characters, and other
         # programs can read command lines. The runner accepts it as a variable.
         (job_dir / "jit").write_text(jit_config, encoding="ascii")
-        user, password = read_credential(self.credential)
-        if user.rpartition("\\")[2].lower() != self.permission["target_name"].lower():
-            raise Stop("保存した資格情報が別のアカウントのものです")
         script = (
             f"$f='{job_dir}\\jit'; $env:ACTIONS_RUNNER_INPUT_JITCONFIG=[IO.File]::ReadAllText($f); "
             f"[IO.File]::Delete($f); & '{job_dir}\\run.cmd' *> '{job_dir}\\console.log'"
         )
-        return ContainedProcess(
-            user, password, f'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "{script}"', job_dir
-        )
+        return self._launch(f'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -Command "{script}"', job_dir)
+
+    def _launch(self, command: str, cwd: Path) -> ContainedProcess:
+        user, password = read_credential(self.credential)
+        if user.rpartition("\\")[2].lower() != self.permission["target_name"].lower():
+            raise Stop("保存した資格情報が別のアカウントのものです")
+        return ContainedProcess(user, password, command, cwd)
+
+    def end_account_processes(self) -> None:
+        # pythonw has no console, so no console host of the account appears.
+        python = Path(sys.executable).with_name("pythonw.exe")
+        process = self._launch(f'"{python}" -I -B "{self.program}" end-own-processes', self.program.parent)
+        try:
+            code = process.exit_code(60)
+        finally:
+            process.end()
+        if code != 0:
+            raise Stop("専用アカウントのプロセスを全て終了できません")
 
     def save_logs(self, job_dir: Path) -> None:
         """Keep the runner's own logs of an uncertain job; clean-up deletes the rest."""
@@ -593,22 +659,31 @@ class Autorun:
         github, name = self.github, record["runner_name"]
         job_dir = self.job_dir(record)
         self.machine.prepare(job_dir, package)
+        # The download and the reads above take time; the permission may have ended.
+        check_permission(self.permission, host=self.permission["host"], now=self.now())
+        record["run_id"] = run_id = github.dispatch(
+            pr=record["pr"], head=record["head"], main=record["workflow_sha"], runner=name)
+        self._save(record)
+        # The run waits until a runner exists. Registering one only after this check
+        # means that no other workflow version can start, even if main just moved.
+        run = self._wait(lambda: github.run(run_id), CLEANUP_TIMEOUT, "ジョブの状態を読めません")
+        if (run["head_sha"], run["event"], run["run_attempt"]) != (record["workflow_sha"], "workflow_dispatch", 1):
+            raise Stop("起動された版が許可した版と違います")
+        if run["status"] == "completed":
+            raise Stop("ジョブがランナーなしで終わりました")
         _, jit_config = github.create_runner(name)
         process = self.machine.start_runner(job_dir, jit_config)
         try:
-            def online():
+            def picked_up():
+                if github.run(run_id)["status"] in ("in_progress", "completed"):
+                    return True
                 if not process.running():
                     raise Stop("ランナーが起動直後に終了しました")
-                return any(r["name"] == name and r["status"] == "online" for r in github.runners())
+                return False
 
-            self._wait(online, ONLINE_TIMEOUT, "ランナーが接続できません")
-            record["run_id"] = github.dispatch(
-                pr=record["pr"], head=record["head"], main=record["workflow_sha"], runner=name)
-            self._save(record)
-            run = self._wait(lambda: self._completed(record["run_id"]), RUN_TIMEOUT, "ジョブが時間内に終わりません", interval=10)
-            jobs = self._wait(lambda: github.jobs(record["run_id"]), CLEANUP_TIMEOUT, "ジョブの結果を読めません")
-            if run["head_sha"] != record["workflow_sha"] or run["event"] != "workflow_dispatch" or run["run_attempt"] != 1:
-                raise Stop("実行された版が許可した版と違います")
+            self._wait(picked_up, PICKUP_TIMEOUT, "ランナーがジョブを受け取れません")
+            run = self._wait(lambda: self._completed(run_id), RUN_TIMEOUT, "ジョブが時間内に終わりません", interval=10)
+            jobs = self._wait(lambda: github.jobs(run_id), CLEANUP_TIMEOUT, "ジョブの結果を読めません")
             if len(jobs) != 1 or jobs[0]["runner_name"] != name:
                 raise Stop("ジョブが別のランナーで動きました")
             record["conclusion"] = run["conclusion"]
@@ -651,6 +726,7 @@ class Autorun:
             return True
 
         self._wait(unregistered, CLEANUP_TIMEOUT, "ランナーの登録を解除できません")
+        self.machine.end_account_processes()
         self._wait(lambda: not self.machine.account_in_use(), CLEANUP_TIMEOUT, "専用アカウントのプロセスが残っています")
         self.machine.remove(self.job_dir(record))
         if run_id is None and self._wait(lambda: [github.active_runs()], CLEANUP_TIMEOUT, "ジョブの状態を読めません")[0]:
@@ -721,12 +797,22 @@ def guarded_tick(state: Path, build, notify=toast) -> str:
     return result
 
 
+def _elevated() -> bool:
+    return bool(ctypes.windll.shell32.IsUserAnAdmin())
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Unattended private Windows CI (#362)")
-    parser.add_argument("command", choices=("tick", "stop", "status", "recover"))
+    parser.add_argument("command", choices=("tick", "stop", "status", "recover", "end-own-processes"))
     command = parser.parse_args(argv).command
     if os.name != "nt":
         parser.error("Windows is required")
+
+    if command == "end-own-processes":
+        return 0 if end_own_processes() else 1
+    if command == "recover" and not _elevated():
+        print("RECOVER_FAILED: 再開は、本人が初期設定から行います")
+        return 1
 
     install = Path(__file__).resolve().parent
     private = Path.home() / ".agent-controller" / "private-ci"

@@ -3,11 +3,13 @@ from __future__ import annotations
 import contextlib
 import importlib.util
 import json
+import os
 import re
 import tempfile
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("private_ci_autorun", ROOT / "scripts" / "private_ci_autorun.py")
@@ -17,6 +19,7 @@ SPEC.loader.exec_module(autorun)
 NOW = datetime(2026, 12, 30, 3, 0, tzinfo=timezone.utc)
 REPOSITORY = "owner/private-repo"
 MAIN, BLOB, HEAD = "a" * 40, "b" * 40, "c" * 40
+DISPATCH = ("dispatch", 17, HEAD, MAIN)
 
 
 def permission(**changes):
@@ -45,7 +48,8 @@ class FakeGitHub:
         self.registered, self.effects, self.active = [], [], 0
         self.conclusion, self.job_runner, self.never_completes = "success", None, False
         self.fail = set()
-        self.cancelled = False
+        self.cancelled = self.picked_up = self.never_starts = False
+        self.run_sha = MAIN
 
     def _call(self, name):
         if name in self.fail:
@@ -77,8 +81,11 @@ class FakeGitHub:
 
     def create_runner(self, name):
         self.effects.append("register")
-        self.registered.append({"id": 5, "name": name, "status": "online"})
+        self.registered.append({"id": 5, "name": name})
         self._call("create_runner")
+        self.picked_up = not self.never_starts
+        if self.picked_up and not self.never_completes:
+            self.registered = []  # A JIT runner disappears after its job.
         return 5, "jit"
 
     def delete_runner(self, runner_id):
@@ -89,15 +96,17 @@ class FakeGitHub:
         self.effects.append(("dispatch", pr, head, main))
         self._call("dispatch")
         self.job_runner = self.job_runner or runner
-        if not self.never_completes:
-            self.registered = []  # A JIT runner disappears after its job.
+        self.cancelled = self.picked_up = False
         return 99
 
     def run(self, run_id):
         self._call("run")
-        done = self.cancelled or not self.never_completes
+        if self.cancelled or (self.picked_up and not self.never_completes):
+            status = "completed"
+        else:
+            status = "in_progress" if self.picked_up else "queued"
         return {
-            "status": "completed" if done else "in_progress", "head_sha": MAIN,
+            "status": status, "head_sha": self.run_sha,
             "event": "workflow_dispatch", "run_attempt": 1, "conclusion": self.conclusion,
         }
 
@@ -123,6 +132,7 @@ class FakeProcess:
 class FakeMachine:
     def __init__(self):
         self.in_use, self.process, self.remove_error = False, FakeProcess(), None
+        self.sweep_error = None
         self.fetch_error, self.logs_saved = None, False
 
     def account_in_use(self):
@@ -138,6 +148,10 @@ class FakeMachine:
 
     def start_runner(self, job_dir, jit_config):
         return self.process
+
+    def end_account_processes(self):
+        if self.sweep_error:
+            raise self.sweep_error
 
     def save_logs(self, job_dir):
         self.logs_saved = job_dir.exists()
@@ -188,7 +202,7 @@ class AutorunTests(unittest.TestCase):
 
     def test_one_job_runs_once_and_leaves_nothing(self):
         self.assertEqual(self.tick(), "JOB_FINISHED")
-        self.assertEqual(self.github.effects, ["register", ("dispatch", 17, HEAD, MAIN)])
+        self.assertEqual(self.github.effects, [DISPATCH, "register"])
         self.assertTrue(self.machine.process.ended)
         self.assertEqual(list(self.jobs.iterdir()), [])
         (record,) = self.records()
@@ -235,7 +249,7 @@ class AutorunTests(unittest.TestCase):
         cases = {
             "public repository": lambda: setattr(self.github, "private", False),
             "changed workflow": lambda: setattr(self.github, "blob", "f" * 40),
-            "unknown runner": lambda: self.github.registered.append({"id": 1, "name": "other", "status": "online"}),
+            "unknown runner": lambda: self.github.registered.append({"id": 1, "name": "other"}),
             "account in use": lambda: setattr(self.machine, "in_use", True),
             "bad package": lambda: setattr(self.machine, "fetch_error", autorun.Stop("sha")),
             "leftover folder": leftover,
@@ -264,31 +278,51 @@ class AutorunTests(unittest.TestCase):
 
     def test_uncertain_registration_is_cleaned_up_and_stops(self):
         self.github.fail = {"create_runner"}
-        self.assert_stopped(self.tick(), effects=["register", "deregister"])
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register", "cancel", "deregister"])
         self.assertEqual(self.records()[0]["status"], "uncertain")
 
     def test_uncertain_dispatch_is_not_repeated(self):
         self.github.fail = {"dispatch"}
-        self.assert_stopped(self.tick(), effects=["register", ("dispatch", 17, HEAD, MAIN), "deregister"])
+        self.assert_stopped(self.tick(), effects=[DISPATCH])
 
     def test_a_dead_runner_is_not_given_a_job(self):
         self.machine.process.alive = False
-        self.assert_stopped(self.tick(), effects=["register", "deregister"])
+        self.github.never_starts = True
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register", "cancel", "deregister"])
+
+    def test_a_moved_main_never_gets_a_runner(self):
+        self.github.run_sha = "e" * 40
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "cancel"])
+
+    def test_a_permission_that_ends_during_preparation_starts_nothing(self):
+        prepare = self.machine.prepare
+
+        def slow(job_dir, package):
+            prepare(job_dir, package)
+            self.time += timedelta(days=31)
+
+        self.machine.prepare = slow
+        self.assert_stopped(self.tick(), effects=[])
+        self.assertEqual(list(self.jobs.iterdir()), [])
+
+    def test_surviving_account_processes_stop(self):
+        self.machine.sweep_error = autorun.Stop("alive")
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register"])
 
     def test_an_endless_job_is_cancelled_and_stops(self):
         self.github.never_completes = True
         machine, process = self.machine, self.machine.process
-        self.assert_stopped(self.tick(), effects=["register", ("dispatch", 17, HEAD, MAIN), "cancel", "deregister"])
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register", "cancel", "deregister"])
         self.assertTrue(process.ended)
         self.assertTrue(machine.logs_saved)
 
     def test_a_job_on_another_runner_stops(self):
         self.github.job_runner = "someone-else"
-        self.assert_stopped(self.tick(), effects=["register", ("dispatch", 17, HEAD, MAIN)])
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register"])
 
     def test_failed_cleanup_stops_even_after_a_passed_job(self):
         self.machine.remove_error = PermissionError("locked")
-        self.assert_stopped(self.tick(), effects=["register", ("dispatch", 17, HEAD, MAIN)])
+        self.assert_stopped(self.tick(), effects=[DISPATCH, "register"])
         self.assertIn("PermissionError: locked", self.records()[0]["problems"])
 
     def test_recover_cleans_up_and_allows_new_jobs(self):
@@ -303,7 +337,7 @@ class AutorunTests(unittest.TestCase):
         self.assertEqual(self.tick(), "NOTHING_TO_RUN")
 
     def test_recover_refuses_foreign_leftovers(self):
-        self.github.registered = [{"id": 1, "name": "other", "status": "offline"}]
+        self.github.registered = [{"id": 1, "name": "other"}]
         with self.assertRaises(autorun.Stop):
             self.build().recover()
         self.assertEqual(self.github.effects, [])
@@ -339,6 +373,14 @@ class PermissionTests(unittest.TestCase):
                 autorun.load_permission(path, host="HOST", now=NOW)
             with self.assertRaises(autorun.Stop):
                 autorun.load_permission(path.with_name("missing"), host="HOST", now=NOW)
+
+
+class CommandTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == "nt", "Windows only")
+    def test_only_the_elevated_setup_can_resume(self):
+        with mock.patch.object(autorun, "_elevated", return_value=False), mock.patch.object(
+            autorun, "single_instance", side_effect=AssertionError("must not touch any state")):
+            self.assertEqual(autorun.main(["recover"]), 1)
 
 
 class SetupScriptTests(unittest.TestCase):
