@@ -40,14 +40,17 @@ function Stop-InvalidStore([string]$Reason) {
 
 if ($null -eq $Credential) {
     if (-not (Test-Path -LiteralPath $StorePath -PathType Leaf)) { Stop-InvalidStore 'missing' }
-    $CurrentSid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $TrustedSids = @('S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
     foreach ($Path in @((Split-Path -Parent $StorePath), $StorePath)) {
         if (((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
             Stop-InvalidStore 'reparse_point'
         }
-        $Rules = (Get-Acl -LiteralPath $Path).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])
-        foreach ($Rule in $Rules) {
-            if (@('S-1-5-18', 'S-1-5-32-544', $CurrentSid) -notcontains $Rule.IdentityReference.Value) {
+        $Acl = Get-Acl -LiteralPath $Path
+        if ($TrustedSids -notcontains $Acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) {
+            Stop-InvalidStore 'untrusted_owner'
+        }
+        foreach ($Rule in $Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($TrustedSids -notcontains $Rule.IdentityReference.Value) {
                 Stop-InvalidStore 'acl_too_open'
             }
         }

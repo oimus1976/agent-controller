@@ -769,6 +769,16 @@ class PrivateCiPhase4AclWindowsTests(_AnnotatedTestCase):
             missing = self._run_script(*check)
             self.assertEqual((missing.returncode, missing.stdout.split()), (3, ["TARGET_CREDENTIAL_STORE_INVALID", "reason=missing"]))
 
+            # Leftovers the target owns or can read must not weaken the store.
+            pending = Path(str(store) + ".pending")
+            self._checked(
+                f"New-Item -ItemType Directory -Path {_ps_quote(str(folder))} | Out-Null\n"
+                f"Set-Content -LiteralPath {_ps_quote(str(pending))} -Value 'x'\n"
+                f"icacls.exe {_ps_quote(str(pending))} /grant '*S-1-5-32-545:(R)' | Out-Null\n"
+                f"icacls.exe {_ps_quote(str(folder))} /setowner {_ps_quote(name)} /T | Out-Null\n"
+                "if ($LASTEXITCODE -ne 0) { throw 'owner setup failed' }"
+            )
+
             # First setup, then a rotation over the existing store.
             for _ in range(2):
                 done = self._run_script(
@@ -785,6 +795,14 @@ class PrivateCiPhase4AclWindowsTests(_AnnotatedTestCase):
                 self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
             self.assertEqual([item.name for item in folder.iterdir()], [store.name])
             self.assertEqual(self._checked(f"$null -eq (Get-LocalUser -Name {_ps_quote(name)}).PasswordExpires"), "True")
+
+            self._checked(
+                f"icacls.exe {_ps_quote(str(store))} /setowner {_ps_quote(name)} | Out-Null\n"
+                "if ($LASTEXITCODE -ne 0) { throw 'owner change failed' }"
+            )
+            foreign = self._run_script(*check)
+            self.assertEqual((foreign.returncode, foreign.stdout.split()), (3, ["TARGET_CREDENTIAL_STORE_INVALID", "reason=untrusted_owner"]))
+            self._checked(f"icacls.exe {_ps_quote(str(store))} /setowner '*S-1-5-32-544' | Out-Null")
 
             opened = _run_powershell(
                 f"icacls.exe {_ps_quote(str(store))} /grant '*S-1-5-32-545:(R)' | Out-Null; exit $LASTEXITCODE", directory=self.work

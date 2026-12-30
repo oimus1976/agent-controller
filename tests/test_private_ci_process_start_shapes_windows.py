@@ -241,6 +241,11 @@ class PrivateCiProcessStartShapeWindowsTests(_AnnotatedTestCase):
             "qualified command": swap(stored, read, "C:\\x\\" + read),
             "nested read": swap(stored, "$BridgeTargetCredential = " + read, "if ($true) { $BridgeTargetCredential = " + read + " }"),
             "rebound path": stored + "$BridgeTargetCredentialPath = 'C:\\x\\other.clixml'\n",
+            "out-variable path": swap(
+                stored,
+                "$BridgeTargetCredential = " + read,
+                "Write-Output 'C:\\x\\other.clixml' -OutVariable BridgeTargetCredentialPath\n$BridgeTargetCredential = " + read,
+            ),
             "loop path": stored + "foreach ($BridgeTargetCredentialPath in @('x')) {}\n",
             "dialog": swap(stored, read, "Get-Credential"),
         }

@@ -63,6 +63,8 @@ function Set-StoreDirectory([string]$Directory, [Security.Principal.SecurityIden
     }
     $Acl = New-Object Security.AccessControl.DirectorySecurity
     $Acl.SetAccessRuleProtection($true, $false)
+    # An owner can always rewrite the access rules, so it must be trusted too.
+    $Acl.SetOwner((New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'))
     foreach ($Sid in @('S-1-5-18', 'S-1-5-32-544', $BrokerSid.Value)) {
         $Acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule -ArgumentList @(
             (New-Object Security.Principal.SecurityIdentifier $Sid),
@@ -98,6 +100,8 @@ function Invoke-Setup {
     Set-StoreDirectory $Directory $Identity.User
     $Qualified = $env:COMPUTERNAME + '\' + $TargetName
     $Pending = $StorePath + '.pending'
+    # Overwriting would keep a leftover file's own access rules and owner.
+    if (Test-Path -LiteralPath $Pending) { Remove-Item -LiteralPath $Pending -Force }
     $Password = New-RandomSecurePassword
     try {
         # Save first: a password that is set but not saved would be lost.

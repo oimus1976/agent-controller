@@ -503,6 +503,12 @@ function Test-StoredCredentialRead {
     ) {
         return $false
     }
+    # -OutVariable and its kin can rebind the path without an assignment.
+    foreach ($Command in $CommandAsts) {
+        foreach ($Element in $Command.CommandElements) {
+            if (Test-VariableBindingParameter -Element $Element) { return $false }
+        }
+    }
     $Assignment = Get-DirectRootAssignment -Node $CommandAst
     return (
         $null -ne $Assignment -and
