@@ -33,10 +33,12 @@ from the frozen controller tree, in an **elevated** console of `<HOST>\c-admin`:
    non-admin), target password usable (#318), then console elevated. Any
    failure stops with no effect.
    `--preflight-only` ends here and also works from a non-elevated console.
-2. **Credential dialog.** The hold child (`scripts/Issue316-TargetProfileHold.ps1`)
-   opens the Windows credential dialog. The human types the `ac-runner`
-   password there. Cancel stops with no effect. The password exists only as a
-   `SecureString` in that child; it is never on a command line, pipe, file or log.
+2. **Stored credential.** The hold child (`scripts/Issue316-TargetProfileHold.ps1`)
+   reads the `ac-runner` credential from the [DPAPI store](private-ci-target-credential.md)
+   ([#362](https://github.com/oimus1976/agent-controller/issues/362); it used to
+   open a credential dialog). A missing or unreadable store stops with no effect.
+   The password exists in that child only as a `SecureString`; it is never on a
+   command line, pipe or log.
 3. **Hold.** One fixed non-admin target child starts with its profile loaded
    and waits on stdin. It runs no repository code. The parent then observes
    `HKU\<SID>` mounted with a fresh process.
@@ -56,7 +58,7 @@ from the frozen controller tree, in an **elevated** console of `<HOST>\c-admin`:
 |---|---|---|
 | 0 `PHASE0_PASS` | Collected while held, release and restoration verified | written |
 | 2 `BLOCKED` | A check or the collection failed; the profile is verified restored or was never touched | not written |
-| 3 `STOP_PARTIAL_PROFILE_STATE` | Restoration is not proven (unknown child exit, logon possibly in flight, credential dialog left open past 300 s, collection longer than the 240 s hold, profile still loaded, baseline drift) | not written |
+| 3 `STOP_PARTIAL_PROFILE_STATE` | Restoration is not proven (unknown child exit, logon possibly in flight, credential read longer than 300 s, collection longer than the 240 s hold, profile still loaded, baseline drift) | not written |
 | 4 `STOP_CANONICAL_READBACK_MISMATCH` | The exclusive write happened but the readback differs | left in place, not usable |
 
 ## Diagnosability (#318)
@@ -75,7 +77,8 @@ password had expired. Two additions make that visible without a logon:
   not be read`, before the credential dialog and before any effect, also with
   `--preflight-only`. The field is not part of the idle test or the
   baseline/poststate comparison, so it cannot turn a held run partial.
-  Resetting the password is an owner action outside this command.
+  Resetting the password is an owner action: run the
+  [credential setup](private-ci-target-credential.md) again.
 - **The hold report carries `start_error_code`.** When starting the target
   throws, the hold child records the integer `NativeErrorCode` of the first
   `Win32Exception` in the exception chain (for example 1326 bad user name or
@@ -173,7 +176,7 @@ After this PR is independently reviewed and merged by the human:
 > commit, from an elevated console: one `ac-runner` logon/profile load on
 > `<HOST>`, strict Phase 0 collection, release and verification, as a one-off
 > #195 exception and a one-off exception to the non-elevated-broker rule for
-> this command only. Password entered only in the Windows dialog. No retry.
+> this command only. Password read only from the #362 store. No retry.
 > No runner registration, JIT credential, workflow dispatch or target code.
 
 Known residual effects of a normal profile load: Windows may update

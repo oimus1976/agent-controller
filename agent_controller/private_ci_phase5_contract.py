@@ -20,6 +20,7 @@ from agent_controller.private_ci_phase4_contract import (
     quoted_argument_value,
     target_launch_lines,
 )
+from agent_controller.private_ci_target_credential import stored_credential_lines
 
 
 PHASE5_OPERATION_ID = "issue225-phase5-exactly-one-job"
@@ -327,9 +328,7 @@ def render_phase5_exactly_one_job_candidate(
         "$BridgePendingBeforeStart = $BridgePendingBeforeStartJson | ConvertFrom-Json",
         "if ($null -eq $BridgePendingBeforeStart.total_count -or [int]$BridgePendingBeforeStart.total_count -ne 0) { throw 'Phase 5 pending trusted workflow exists before runner start' }",
         "",
-        "$BridgeTargetCredential = Get-Credential -UserName $BridgeQualifiedTargetIdentity -Message 'Enter the local ac-runner credential for the reviewed Phase 5 plan.'",
-        "if ($null -eq $BridgeTargetCredential) { throw 'Phase 5 target credential was not supplied' }",
-        "if ($BridgeTargetCredential.UserName -ine $BridgeQualifiedTargetIdentity) { throw 'Phase 5 target credential identity mismatch' }",
+        *stored_credential_lines("Phase 5"),
         "$BridgeSecurityProbePrelaunchSha = (Get-FileHash -LiteralPath $BridgeSecurityProbePath -Algorithm SHA256).Hash",
         "if ($BridgeSecurityProbePrelaunchSha -ine $BridgeSecurityProbeSha256) { throw 'Phase 5 security probe drift before launch' }",
         "",

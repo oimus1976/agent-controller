@@ -468,6 +468,49 @@ function Test-StringValue {
     )
 }
 
+# True when the variable is bound exactly once in the whole candidate, by a
+# root-level assignment of this string literal.
+function Test-SingleRootLiteralBinding {
+    param([string]$Name, [string]$Value)
+
+    $Found = @($AssignmentAsts | Where-Object {
+        @($_.Left.FindAll({ param($N) $N -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object {
+            (Get-NormalizedVariableUserPath -UserPath $_.VariablePath.UserPath) -ieq $Name
+        }).Count -gt 0
+    })
+    if ($Found.Count -ne 1 -or (Get-PlainVariableName -Node $Found[0].Left) -ine $Name -or $RootStatements -notcontains $Found[0]) { return $false }
+    foreach ($ForEach in $ForEachAsts) {
+        if ((Get-NormalizedVariableUserPath -UserPath $ForEach.Variable.VariablePath.UserPath) -ieq $Name) { return $false }
+    }
+    foreach ($Parameter in $ParameterAsts) {
+        if ((Get-NormalizedVariableUserPath -UserPath $Parameter.Name.VariablePath.UserPath) -ieq $Name) { return $false }
+    }
+    return (Test-StringValue -Expression (Get-ProcessStartInfoValueExpression -Statement $Found[0].Right) -Value $Value)
+}
+
+# #362: the only credential source is the broker's DPAPI store, read as
+# $BridgeTargetCredential = Import-Clixml -LiteralPath $BridgeTargetCredentialPath
+function Test-StoredCredentialRead {
+    param($CommandAst)
+
+    $Elements = $CommandAst.CommandElements
+    if (
+        $CommandAst.GetCommandName() -ine 'Import-Clixml' -or
+        $Elements.Count -ne 3 -or
+        $CommandAst.Redirections.Count -ne 0 -or
+        -not (Test-PlainParameterElement -Element $Elements[1] -Name 'LiteralPath') -or
+        -not (Test-VariableValue -Expression $Elements[2] -Name 'BridgeTargetCredentialPath')
+    ) {
+        return $false
+    }
+    $Assignment = Get-DirectRootAssignment -Node $CommandAst
+    return (
+        $null -ne $Assignment -and
+        (Get-PlainVariableName -Node $Assignment.Left) -ieq 'BridgeTargetCredential' -and
+        (Test-SingleRootLiteralBinding -Name 'BridgeTargetCredentialPath' -Value 'C:\Users\c-admin\.agent-controller\private-ci\ac-runner.credential.clixml')
+    )
+}
+
 function Test-KeySet {
     param($Values, $ExpectedKeys)
 
@@ -551,20 +594,7 @@ function Test-ProcessStartInfoShape {
         if (-not (Test-KeySet -Values $Values -ExpectedKeys @('filename', 'arguments', 'useshellexecute', 'createnowindow', 'redirectstandardoutput', 'redirectstandarderror'))) { return $false }
         # Executable binding must be one unscoped root literal, with no nearby
         # rebinding. Canonical candidate comparison owns complete payload flow.
-        $GhBindings = @($AssignmentAsts | Where-Object {
-            @($_.Left.FindAll({ param($N) $N -is [System.Management.Automation.Language.VariableExpressionAst] }, $true) | Where-Object {
-                (Get-NormalizedVariableUserPath -UserPath $_.VariablePath.UserPath) -ieq 'BridgeTrustedGhPath'
-            }).Count -gt 0
-        })
-        if ($GhBindings.Count -ne 1 -or (Get-PlainVariableName -Node $GhBindings[0].Left) -ine 'BridgeTrustedGhPath' -or $RootStatements -notcontains $GhBindings[0]) { return $false }
-        foreach ($ForEach in $ForEachAsts) {
-            if ((Get-NormalizedVariableUserPath -UserPath $ForEach.Variable.VariablePath.UserPath) -ieq 'BridgeTrustedGhPath') { return $false }
-        }
-        foreach ($Parameter in $ParameterAsts) {
-            if ((Get-NormalizedVariableUserPath -UserPath $Parameter.Name.VariablePath.UserPath) -ieq 'BridgeTrustedGhPath') { return $false }
-        }
-        $GhValue = Get-ProcessStartInfoValueExpression -Statement $GhBindings[0].Right
-        if (-not (Test-StringValue -Expression $GhValue -Value 'C:\Program Files\GitHub CLI\gh.exe')) { return $false }
+        if (-not (Test-SingleRootLiteralBinding -Name 'BridgeTrustedGhPath' -Value 'C:\Program Files\GitHub CLI\gh.exe')) { return $false }
         $ExpectedArguments = 'api --method GET -H "X-GitHub-Api-Version: 2026-03-10" "repos/' + $Bindings['BridgeRepository'] + '/actions/runners?per_page=100"'
         return (
             (Test-VariableValue -Expression $Values['filename'] -Name 'BridgeTrustedGhPath') -and
@@ -855,10 +885,15 @@ foreach ($CommandAst in $CommandAsts) {
         'write-output', 'write-host', 'get-date', 'start-sleep',
         'hostname.exe', 'whoami.exe', 'get-localuser', 'get-localgroupmember',
         'test-path', 'get-item', 'get-childitem', 'get-ciminstance',
-        'get-scheduledtask', 'get-filehash', 'get-credential', 'get-content',
+        'get-scheduledtask', 'get-filehash', 'get-content',
         'convertfrom-json', 'select-object', 'where-object', 'get-acl'
     )) {
         continue
+    }
+    elseif ($LowerName -eq 'import-clixml') {
+        if (-not (Test-StoredCredentialRead -CommandAst $CommandAst) -and -not $ObservedEffects.Contains('DYNAMIC_OR_UNKNOWN_COMMAND')) {
+            $ObservedEffects.Add('DYNAMIC_OR_UNKNOWN_COMMAND')
+        }
     }
     elseif ($LowerName -eq 'invoke-privatecigenerationretirement') {
         if (-not $ObservedEffects.Contains('GENERATION_RETIREMENT')) {

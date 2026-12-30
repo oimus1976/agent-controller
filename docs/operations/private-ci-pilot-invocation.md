@@ -19,6 +19,8 @@ Before using a one-time authorization, you can check the import without calling 
 python -c "import scripts.<module>"
 ```
 
+The target credential comes from a store that the owner sets up once: [private-ci-target-credential.md](private-ci-target-credential.md).
+
 ## Scripts that need the module form
 
 | Step | Command |

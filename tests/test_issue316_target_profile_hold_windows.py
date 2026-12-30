@@ -102,15 +102,27 @@ class Issue316HoldScriptTests(unittest.TestCase):
         result = self.powershell(EXTRACT + "$PSVersionTable.PSVersion.Major")
         self.assertEqual((result.returncode, result.stdout.strip()), (0, "5"), result.stderr)
 
-    def test_entry_requires_credential_dialog_before_any_target_start(self):
+    def test_entry_reads_the_stored_credential_before_any_target_start(self):
         text = SCRIPT.read_text(encoding="ascii")
         entry = text[text.index("# Entry."):]
-        self.assertLess(entry.index("Assert-Issue316Broker"), entry.index("Get-Credential"))
-        self.assertLess(entry.index("Get-Credential"), entry.index("Invoke-Issue316Hold"))
+        self.assertLess(entry.index("Assert-Issue316Broker"), entry.index("Get-Issue316StoredCredential"))
+        self.assertLess(entry.index("Get-Issue316StoredCredential"), entry.index("Invoke-Issue316Hold"))
         self.assertEqual(text.count("::Start("), 1)
-        for forbidden in ("Start-Process", "ConvertFrom-SecureString", "GetNetworkCredential",
+        for forbidden in ("Get-Credential", "Read-Host", "Start-Process", "ConvertFrom-SecureString", "GetNetworkCredential",
                           "RegLoadKey", "reg.exe", "Set-Content", "Out-File", "Set-ExecutionPolicy"):
             self.assertNotIn(forbidden, text)
+
+    def test_missing_or_foreign_store_yields_no_credential(self):
+        with tempfile.TemporaryDirectory() as directory:
+            missing = Path(directory) / "missing.clixml"
+            foreign = Path(directory) / "foreign.clixml"
+            result = self.powershell(
+                EXTRACT
+                + f"'text' | Export-Clixml -LiteralPath '{foreign}'\n"
+                + f"$null -eq (Get-Issue316StoredCredential '{missing}')\n"
+                + f"$null -eq (Get-Issue316StoredCredential '{foreign}')"
+            )
+        self.assertEqual(result.stdout.split(), ["True", "True"], result.stderr)
 
     def test_released_hold_reports_clean_exit(self):
         payload, stdout = self.hold()

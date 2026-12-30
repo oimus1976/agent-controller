@@ -730,6 +730,80 @@ class PrivateCiPhase4AclWindowsTests(_AnnotatedTestCase):
         self.assertIn("reason=win32_1326", out)
         self.assertNotIn("TARGET_CREDENTIAL_VALID", out)
 
+    # --- #362: one-time setup of the stored target credential -----------
+
+    def _run_script(self, name: str, *arguments: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+             "-File", str(REPO_ROOT / "scripts" / name), *arguments],
+            check=False, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            env=_powershell_env(), timeout=300,
+        )
+
+    def _checked(self, script: str) -> str:
+        completed = _run_powershell("$ErrorActionPreference = 'Stop'\n" + script, directory=self.work)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+        return completed.stdout.strip()
+
+    def test_setup_stores_a_working_non_expiring_credential_nobody_typed(self):
+        name = "acset" + secrets.token_hex(3)
+        qualified = os.environ.get("COMPUTERNAME", ".") + "\\" + name
+        folder = Path.home() / f"ac-issue362-{secrets.token_hex(3)}"
+        store = folder / "target.credential.clixml"
+        last_set = f"(Get-LocalUser -Name {_ps_quote(name)}).PasswordLastSet.Ticks"
+        self._checked(
+            f"New-LocalUser -Name {_ps_quote(name)} -Password (ConvertTo-SecureString {_ps_quote(_new_password())} -AsPlainText -Force) | Out-Null"
+        )
+        try:
+            before = self._checked(last_set)
+            # A store outside the current user's profile changes nothing.
+            refused = self._run_script(
+                "Set-PrivateCiTargetCredential.ps1", "-TargetName", name,
+                "-StorePath", str(self.work.parent.anchor) + "ac-issue362-outside\\x.clixml",
+            )
+            self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+            self.assertIn("does not belong to the current user", refused.stdout)
+            self.assertEqual(self._checked(last_set), before)
+
+            check = ("Test-PrivateCiTargetCredential.ps1", "-ExpectedIdentity", qualified, "-StorePath", str(store))
+            missing = self._run_script(*check)
+            self.assertEqual((missing.returncode, missing.stdout.split()), (3, ["TARGET_CREDENTIAL_STORE_INVALID", "reason=missing"]))
+
+            # First setup, then a rotation over the existing store.
+            for _ in range(2):
+                done = self._run_script(
+                    "Set-PrivateCiTargetCredential.ps1", "-TargetName", name, "-StorePath", str(store)
+                )
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(
+                    done.stdout.split(),
+                    ["TARGET_CREDENTIAL_VALID", "identity=" + qualified,
+                     "NO_AUTHORITY_CONSUMED_NO_FILES_WRITTEN", "TARGET_CREDENTIAL_STORED"],
+                )
+                self.assertEqual(done.stderr.strip(), "")
+                valid = self._run_script(*check)
+                self.assertEqual(valid.returncode, 0, valid.stdout + valid.stderr)
+            self.assertEqual([item.name for item in folder.iterdir()], [store.name])
+            self.assertEqual(self._checked(f"$null -eq (Get-LocalUser -Name {_ps_quote(name)}).PasswordExpires"), "True")
+
+            opened = _run_powershell(
+                f"icacls.exe {_ps_quote(str(store))} /grant '*S-1-5-32-545:(R)' | Out-Null; exit $LASTEXITCODE", directory=self.work
+            )
+            self.assertEqual(opened.returncode, 0, opened.stderr)
+            exposed = self._run_script(*check)
+            self.assertEqual((exposed.returncode, exposed.stdout.split()), (3, ["TARGET_CREDENTIAL_STORE_INVALID", "reason=acl_too_open"]))
+
+            # An administrator is never accepted as the target account.
+            self._checked(f"Add-LocalGroupMember -SID 'S-1-5-32-544' -Member {_ps_quote(name)}")
+            before = self._checked(last_set)
+            admin = self._run_script("Set-PrivateCiTargetCredential.ps1", "-TargetName", name, "-StorePath", str(store))
+            self.assertEqual(admin.returncode, 1, admin.stdout + admin.stderr)
+            self.assertIn("local administrator", admin.stdout)
+            self.assertEqual(self._checked(last_set), before)
+        finally:
+            _run_powershell(f"Remove-LocalUser -Name {_ps_quote(name)}", directory=self.work)
+            shutil.rmtree(folder, ignore_errors=True)
+
 
 if __name__ == "__main__":
     unittest.main()

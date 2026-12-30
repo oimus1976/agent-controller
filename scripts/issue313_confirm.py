@@ -1,7 +1,7 @@
 """Stage 3B. Connect one owner action to the existing #316 one-shot.
 
 ``plan`` and ``saved`` only read. ``run`` is reachable only through an elevated
-process; the owner then types the password in the #316 credential dialog. The
+process that the owner consents to; #316 then reads the stored credential (#362). The
 arguments are not proof of consent and grant no authority.
 """
 from __future__ import annotations
