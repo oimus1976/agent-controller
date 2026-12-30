@@ -1,1 +1,4 @@
 /tests/fixtures/issue338/fixture.md -text
+
+/scripts/dashboard_probe.py text eol=lf
+/scripts/dashboard_operator.py text eol=lf
