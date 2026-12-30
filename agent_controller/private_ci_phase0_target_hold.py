@@ -1,8 +1,7 @@
 """#316 owner-launched target-profile hold around the strict Phase 0 collector.
 
-The human starts the one-shot CLI and types the target password into the
-Windows credential dialog of the PowerShell hold child. This module never sees
-a credential. It observes the target profile state with fresh read-only
+The human starts the one-shot CLI; the PowerShell hold child reads the stored
+target credential (#362). This module never sees a credential. It observes the target profile state with fresh read-only
 PowerShell processes before, during and after the hold, and reports the hold as
 restored only when the retained-handle exit AND the independent poststate both
 prove it. Nothing here writes Phase 0 evidence.
@@ -68,7 +67,7 @@ $Account = Get-CimInstance Win32_UserAccount -Filter "SID='$Sid'" -OperationTime
 if ($null -eq $Account) { throw 'ACCOUNT_UNKNOWN' }
 $Sessions = @(Get-CimAssociatedInstance -InputObject $Account -Association Win32_LoggedOnUser -OperationTimeoutSec 5)
 # #318: an expired or must-change password makes the target logon fail after
-# the credential dialog. Read-only; anything unprovable stays $null, which the
+# the credential is read. Read-only; anything unprovable stays $null, which the
 # preflight treats as blocking. Not part of the idle or stability comparison.
 $PasswordExpired = $null
 try {
@@ -255,10 +254,10 @@ class SubprocessHold:
 
 
 def hold_command(hold_script: Path, *, target_sid: str, host: str) -> list[str]:
-    # Not -NonInteractive: the child must be able to show the credential dialog.
     return [
         POWERSHELL_EXECUTABLE,
         "-NoProfile",
+        "-NonInteractive",
         "-ExecutionPolicy",
         "Bypass",
         "-File",
@@ -333,7 +332,7 @@ class TargetProfileHold:
             raise RuntimeError(
                 "target account password is expired, must be changed at next logon, or its "
                 "expiry could not be read; the owner must resolve this before the run. "
-                "No credential dialog opened; no effect performed"
+                "No credential read; no effect performed"
             )
         self._baseline = state
         return state
@@ -365,10 +364,10 @@ class TargetProfileHold:
         )
         if self._expect(STARTUP_TIMEOUT_SECONDS, "startup") != FRAME_AWAITING_CREDENTIAL:
             raise RuntimeError("target hold protocol violation: startup")
-        self._progress("credential dialog open: type the ac-runner password, or cancel for no effect")
+        self._progress("reading the stored ac-runner credential")
         frame = self._expect(CREDENTIAL_TIMEOUT_SECONDS, "credential")
         if frame != FRAME_STARTING_TARGET:
-            raise RuntimeError("target hold stopped before logon (credential not supplied); no effect")
+            raise RuntimeError("target hold stopped before logon (no usable stored credential); no effect")
         # From here a native logon may be in flight; only a confirmed target
         # exit or a never-started report can clear that.
         self._target_stage_entered = True

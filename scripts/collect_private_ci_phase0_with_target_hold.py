@@ -214,7 +214,7 @@ def main() -> int:
     parser.add_argument(
         "--preflight-only",
         action="store_true",
-        help="read-only checks; never opens the credential dialog or starts the target",
+        help="read-only checks; never reads the credential or starts the target",
     )
     options = parser.parse_args()
     return run(options.expected_freeze_sha256, preflight_only=options.preflight_only)

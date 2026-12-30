@@ -83,7 +83,12 @@ class PrivateCiPhase5CliContractRedTests(unittest.TestCase):
 
     def test_apply_consumes_durable_authority_before_single_candidate_execution(self):
         source = self.source()
-        ownership = source.index("_acquire_phase5_ownership(")
+        apply_start = source.index("def command_apply(")
+        ownership = source.index("_acquire_phase5_ownership(", apply_start)
+        # #362: an unusable stored credential stops before the approval is used.
+        self.assertLess(
+            source.index("require_stored_target_credential(", apply_start), ownership
+        )
         marker = source.index(
             "consumption_raw, consumption_sha = _validate_phase5_consumption(",
             ownership,

@@ -1,9 +1,10 @@
 #requires -Version 5.1
-# Pre-authorization check for the #216 Phase 4 target credential (#265, #270).
+# Check of the stored target credential (#265, #270, #362).
 #
-# Run this in a normal (non-elevated) Windows PowerShell 5.1 BEFORE issuing the
-# Phase 4 approval. It proves that the target account password is valid by
-# launching whoami.exe as the target through the same launch path the Phase 4
+# Reads the DPAPI store written by Set-PrivateCiTargetCredential.ps1. Phase 4
+# and Phase 5 run it before they consume their approval; it can also be run by
+# hand in a normal (non-elevated) Windows PowerShell 5.1. It proves that the
+# target account password is valid by launching whoami.exe as the target through the same launch path the Phase 4
 # candidate uses: ProcessStartInfo + [System.Diagnostics.Process]::Start, which
 # keeps the creation handle. (Start-Process -Credential cannot be waited on
 # from a non-elevated shell and reports a valid password as invalid, #270.)
@@ -12,8 +13,9 @@
 # mutation.
 #
 # Output: TARGET_CREDENTIAL_VALID (exit 0), TARGET_CREDENTIAL_INVALID (exit 1)
-# with reason=win32_<code> and message=<text>, or
-# TARGET_CREDENTIAL_IDENTITY_MISMATCH (exit 2).
+# with reason=win32_<code> and message=<text>,
+# TARGET_CREDENTIAL_IDENTITY_MISMATCH (exit 2), or
+# TARGET_CREDENTIAL_STORE_INVALID (exit 3) with reason=<code>.
 
 [CmdletBinding()]
 param(
@@ -21,16 +23,42 @@ param(
     [string]$ExpectedIdentity = ($env:COMPUTERNAME + '\ac-runner'),
 
     [Parameter(Mandatory = $false)]
-    [System.Management.Automation.PSCredential]$Credential
+    [System.Management.Automation.PSCredential]$Credential,
+
+    [Parameter(Mandatory = $false)]
+    [string]$StorePath = 'C:\Users\c-admin\.agent-controller\private-ci\ac-runner.credential.clixml'
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-if ($null -eq $Credential) {
-    $Credential = Get-Credential -UserName $ExpectedIdentity -Message 'Enter the target account credential to check it before the Phase 4 approval.'
+function Stop-InvalidStore([string]$Reason) {
+    Write-Output 'TARGET_CREDENTIAL_STORE_INVALID'
+    Write-Output ('reason=' + $Reason)
+    exit 3
 }
-if ($null -eq $Credential -or $Credential.UserName -ine $ExpectedIdentity) {
+
+if ($null -eq $Credential) {
+    if (-not (Test-Path -LiteralPath $StorePath -PathType Leaf)) { Stop-InvalidStore 'missing' }
+    $TrustedSids = @('S-1-5-18', 'S-1-5-32-544', [Security.Principal.WindowsIdentity]::GetCurrent().User.Value)
+    foreach ($Path in @((Split-Path -Parent $StorePath), $StorePath)) {
+        if (((Get-Item -LiteralPath $Path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) {
+            Stop-InvalidStore 'reparse_point'
+        }
+        $Acl = Get-Acl -LiteralPath $Path
+        if ($TrustedSids -notcontains $Acl.GetOwner([Security.Principal.SecurityIdentifier]).Value) {
+            Stop-InvalidStore 'untrusted_owner'
+        }
+        foreach ($Rule in $Acl.GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier])) {
+            if ($TrustedSids -notcontains $Rule.IdentityReference.Value) {
+                Stop-InvalidStore 'acl_too_open'
+            }
+        }
+    }
+    try { $Credential = Import-Clixml -LiteralPath $StorePath } catch { Stop-InvalidStore 'unreadable' }
+    if ($Credential -isnot [System.Management.Automation.PSCredential]) { Stop-InvalidStore 'unreadable' }
+}
+if ($Credential.UserName -ine $ExpectedIdentity) {
     Write-Output 'TARGET_CREDENTIAL_IDENTITY_MISMATCH'
     exit 2
 }

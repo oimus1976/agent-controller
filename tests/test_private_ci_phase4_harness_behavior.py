@@ -172,6 +172,7 @@ class Phase4HarnessBehaviorTests(unittest.TestCase):
             "phase4_consumption_marker_path": mock.Mock(
                 return_value=self.evidence_root / "not-yet-consumed.json"
             ),
+            "require_stored_target_credential": rec.fake("stored_credential"),
             "_acquire_phase4_ownership": rec.fake("ownership"),
             "_validate_phase4_consumption": rec.fake(
                 "consumption_readback",
@@ -286,6 +287,13 @@ class Phase4HarnessBehaviorTests(unittest.TestCase):
                 )
                 self.assertNotIn("execute_candidate", self.recorder.events)
                 self.assertFalse(self.result_path.exists())
+
+    def test_unusable_stored_credential_blocks_before_the_approval_is_consumed(self):
+        unusable = mock.Mock(side_effect=RuntimeError("stored target credential unusable"))
+        with self.assertRaisesRegex(RuntimeError, "credential unusable"):
+            self._apply({"require_stored_target_credential": unusable})
+        for effect in ("ownership", "consumption_readback", "execute_candidate"):
+            self.assertNotIn(effect, self.recorder.events)
 
     def test_ownership_failure_never_reads_consumption_or_executes(self):
         refused = mock.Mock(

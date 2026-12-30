@@ -19,6 +19,7 @@ from agent_controller.operator_step_gate import (
     _candidate_sha256,
     _spec_reason_codes,
 )
+from agent_controller.private_ci_target_credential import stored_credential_lines
 
 
 @dataclass(frozen=True, slots=True)
@@ -616,9 +617,7 @@ def render_phase4_target_environment_candidate(
         "$BridgeRunnerTasks = @(Get-ScheduledTask -ErrorAction Stop | Where-Object { $_.TaskName -match 'runner|actions' -or $_.TaskPath -match 'runner|actions' })",
         "if ($BridgeRunnerTasks.Count -ne 0) { throw 'Phase 4 stale runner task detected' }",
         "",
-        "$BridgeTargetCredential = Get-Credential -UserName $BridgeQualifiedTargetIdentity -Message 'Enter the local ac-runner credential for the reviewed Phase 4 plan.'",
-        "if ($null -eq $BridgeTargetCredential) { throw 'Phase 4 target credential was not supplied' }",
-        "if ($BridgeTargetCredential.UserName -ine $BridgeQualifiedTargetIdentity) { throw 'Phase 4 target credential identity mismatch' }",
+        *stored_credential_lines("Phase 4"),
         PHASE4_CREDENTIAL_BLOCK_BEGIN,
         "$BridgeCredentialCheckDirectory = $env:SystemRoot + '\\System32'",
         "$BridgeCredentialCheckPath = $BridgeCredentialCheckDirectory + '\\whoami.exe'",

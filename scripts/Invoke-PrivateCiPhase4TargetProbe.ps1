@@ -59,6 +59,7 @@ $BrokerCredentialRoots = @(
     'C:\Users\c-admin\.azure',
     'C:\Users\c-admin\.gemini',
     'C:\Users\c-admin\.codex',
+    'C:\Users\c-admin\.agent-controller',
     'C:\Users\c-admin\.config\gh',
     'C:\Users\c-admin\AppData\Roaming\GitHub CLI'
 )

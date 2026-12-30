@@ -468,6 +468,28 @@ function Test-StringValue {
     )
 }
 
+# #362: the only credential source is the broker's DPAPI store. The path must be
+# an inline literal, so no variable exists that a later statement could rebind.
+function Test-StoredCredentialRead {
+    param($CommandAst)
+
+    $Elements = $CommandAst.CommandElements
+    if (
+        $CommandAst.GetCommandName() -ine 'Import-Clixml' -or
+        $Elements.Count -ne 3 -or
+        $CommandAst.Redirections.Count -ne 0 -or
+        -not (Test-PlainParameterElement -Element $Elements[1] -Name 'LiteralPath') -or
+        -not (Test-StringValue -Expression $Elements[2] -Value 'C:\Users\c-admin\.agent-controller\private-ci\ac-runner.credential.clixml')
+    ) {
+        return $false
+    }
+    $Assignment = Get-DirectRootAssignment -Node $CommandAst
+    return (
+        $null -ne $Assignment -and
+        (Get-PlainVariableName -Node $Assignment.Left) -ieq 'BridgeTargetCredential'
+    )
+}
+
 function Test-KeySet {
     param($Values, $ExpectedKeys)
 
@@ -855,10 +877,15 @@ foreach ($CommandAst in $CommandAsts) {
         'write-output', 'write-host', 'get-date', 'start-sleep',
         'hostname.exe', 'whoami.exe', 'get-localuser', 'get-localgroupmember',
         'test-path', 'get-item', 'get-childitem', 'get-ciminstance',
-        'get-scheduledtask', 'get-filehash', 'get-credential', 'get-content',
+        'get-scheduledtask', 'get-filehash', 'get-content',
         'convertfrom-json', 'select-object', 'where-object', 'get-acl'
     )) {
         continue
+    }
+    elseif ($LowerName -eq 'import-clixml') {
+        if (-not (Test-StoredCredentialRead -CommandAst $CommandAst) -and -not $ObservedEffects.Contains('DYNAMIC_OR_UNKNOWN_COMMAND')) {
+            $ObservedEffects.Add('DYNAMIC_OR_UNKNOWN_COMMAND')
+        }
     }
     elseif ($LowerName -eq 'invoke-privatecigenerationretirement') {
         if (-not $ObservedEffects.Contains('GENERATION_RETIREMENT')) {

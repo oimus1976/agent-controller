@@ -222,6 +222,32 @@ class PrivateCiProcessStartShapeWindowsTests(_AnnotatedTestCase):
                 extra = launch(shape) + f"${name}.WaitForExit()\n" + f"${name}.Kill()\n"
                 self.assertEqual(self.effects(extra), {"PROCESS_LAUNCH", "PROCESS_CONTROL"})
 
+    def test_stored_credential_read_is_the_only_credential_source(self):
+        # #362: unattended phases read one fixed store and never open a dialog.
+        from agent_controller.private_ci_target_credential import (
+            TARGET_CREDENTIAL_STORE_PATH as path,
+            stored_credential_lines,
+        )
+
+        stored = "\n".join(stored_credential_lines("Phase 4")) + "\n"
+        self.assertEqual(self.effects(stored), set())
+        read = f"Import-Clixml -LiteralPath '{path}'"
+        variants = {
+            "other path": swap(stored, read, "Import-Clixml -LiteralPath 'C:\\x\\other.clixml'"),
+            "path in a variable": f"$Path = '{path}'\n" + swap(stored, read, "Import-Clixml -LiteralPath $Path"),
+            "expandable path": swap(stored, read, read.replace("'", '"').replace("ac-runner", "$Name")),
+            "wildcard parameter": swap(stored, read, read.replace("-LiteralPath", "-Path")),
+            "extra argument": swap(stored, read, read + " -First 1"),
+            "splatted argument": swap(stored, read, read + " @Options"),
+            "other variable": swap(stored, "$BridgeTargetCredential = ", "$Other = "),
+            "qualified command": swap(stored, read, "C:\\x\\" + read),
+            "nested read": swap(stored, "$BridgeTargetCredential = " + read, "if ($true) { $BridgeTargetCredential = " + read + " }"),
+            "dialog": swap(stored, read, "Get-Credential"),
+        }
+        for label, variant in variants.items():
+            with self.subTest(label):
+                self.assertIn(DYNAMIC, self.effects(variant))
+
     def test_pipe_reads_and_wait_are_read_only(self):
         extra = (
             launch("probe")

@@ -346,7 +346,7 @@ class PrivateCiPhase4CandidateRedTests(unittest.TestCase):
             handoff.registration_plan_sha256,
             probe_sha,
             "Invoke-PrivateCiPhase4TargetProbe.ps1",
-            "Get-Credential",
+            "$BridgeTargetCredential = Import-Clixml -LiteralPath 'C:\\",
             "Copy-Item",
             "icacls.exe",
             "$BridgeChild = [System.Diagnostics.Process]::Start((New-Object -TypeName System.Diagnostics.ProcessStartInfo -Property @{",
@@ -362,6 +362,7 @@ class PrivateCiPhase4CandidateRedTests(unittest.TestCase):
                 self.assertIn(fragment, candidate)
 
         forbidden = (
+            "Get-Credential",
             "-UseNewEnvironment",
             "Start-Process",
             "Stop-Process",
@@ -420,8 +421,8 @@ class PrivateCiPhase4CandidateRedTests(unittest.TestCase):
             "the end of the credential-validation block",
         )
         get_credential = index_of(
-            lambda line: "Get-Credential" in line,
-            "Get-Credential",
+            lambda line: "Import-Clixml" in line,
+            "the stored credential read",
         )
         probe_copy = index_of(
             lambda line: line.startswith("Copy-Item "),

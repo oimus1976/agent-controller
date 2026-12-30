@@ -72,6 +72,9 @@ from agent_controller.private_ci_runner_readback import read_all_runner_items
 from agent_controller.private_ci_runner_tree_snapshot import (
     runner_generation_snapshot_sha256,
 )
+from agent_controller.private_ci_target_credential import (
+    require_stored_target_credential,
+)
 
 
 HANDOFF_FILENAME = "issue225-registration-handoff.json"
@@ -664,6 +667,11 @@ def command_apply(expected_plan_sha256: str) -> int:
     marker_path = phase4_consumption_marker_path(handoff_sha)
     if marker_path.exists():
         raise RuntimeError("registration handoff already consumed by Phase 4")
+
+    # #362: a missing or stale credential must not burn the one-time approval.
+    require_stored_target_credential(
+        _completed, _controller_repo_root(), "Phase 4"
+    )
 
     _acquire_phase4_ownership(
         plan_sha=plan_sha,

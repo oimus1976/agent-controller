@@ -5,8 +5,8 @@
 # child with its profile loaded until the parent sends RELEASE on stdin, then
 # reports the retained-handle exit. It writes no file, reads no policy, runs no
 # target repository code and never emits Phase 0 evidence or PASS. The target
-# password is typed by the human into the Windows credential dialog and stays
-# in this process as a SecureString only.
+# credential comes from the broker's DPAPI store (#362) and stays in this
+# process as a SecureString only; without the store it stops with no effect.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory = $true)][string]$TargetSid,
@@ -42,8 +42,8 @@ function Assert-Issue316Broker([string]$HostName, [string]$TargetSid) {
     if ($env:COMPUTERNAME -cne $HostName -or $Identity.Name -cne "$HostName\c-admin") { throw 'BROKER_BINDING' }
     # Owner decision 2026-11-11 (#316): this one read-only collection runs from
     # an elevated console of the broker account, because a UAC-filtered token
-    # cannot read another user's loaded hive. Refuse before the credential
-    # dialog rather than spend a logon on a run that cannot pass.
+    # cannot read another user's loaded hive. Refuse before reading
+    # the credential rather than spend a logon on a run that cannot pass.
     if (-not $Principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { throw 'ELEVATED_BROKER_REQUIRED' }
     $User = Get-LocalUser -Name 'ac-runner'
     if ($User.SID.Value -cne $TargetSid -or $User.Enabled -ne $true) { throw 'TARGET_BINDING' }
@@ -67,6 +67,15 @@ function Start-Issue316Target([string]$Executable, [string]$HostName, [Security.
         WorkingDirectory = [IO.Path]::GetDirectoryName($Executable)
         RedirectStandardInput = $true; RedirectStandardOutput = $true; RedirectStandardError = $true
     }))
+}
+
+function Get-Issue316StoredCredential([string]$Path) {
+    # Null means no usable store; the caller stops before any logon.
+    try {
+        $Stored = Import-Clixml -LiteralPath $Path
+        if ($Stored -is [System.Management.Automation.PSCredential]) { return $Stored }
+    } catch { }
+    return $null
 }
 
 function Get-Issue316NativeErrorCode($Exception) {
@@ -142,11 +151,11 @@ function Test-Issue316Report($Report) {
         $Report.target_exit_code -eq 0 -and $Report.stderr_empty -eq $true)
 }
 
-# Entry. Everything before the credential dialog is read-only.
+# Entry. Everything before the target start is read-only.
 $ReleaseReader = [IO.StreamReader]::new([Console]::OpenStandardInput())
 $Executable = Assert-Issue316Broker $HostName $TargetSid
 Write-Issue316Frame 'HOLD_AWAITING_CREDENTIAL'
-$Credential = Get-Credential -UserName "$HostName\ac-runner" -Message 'Issue #316: authorize exactly ONE ac-runner logon/profile load for Phase 0 collection. No runner registration, dispatch or target code. Cancel to stop with no effect.'
+$Credential = Get-Issue316StoredCredential 'C:\Users\c-admin\.agent-controller\private-ci\ac-runner.credential.clixml'
 if ($null -eq $Credential -or $Credential.UserName -ine "$HostName\ac-runner") {
     Write-Issue316Frame 'HOLD_BLOCKED_NO_EFFECT'
     exit 3

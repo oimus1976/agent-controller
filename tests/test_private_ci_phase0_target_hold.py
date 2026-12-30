@@ -188,7 +188,7 @@ class TargetProfileHoldTests(unittest.TestCase):
         hold.preflight()
         hold.acquire()
         self.assertEqual(process.command[-4:], ["-TargetSid", SID, "-HostName", "WOBBUFFET"])
-        self.assertNotIn("-NonInteractive", process.command)
+        self.assertIn("-NonInteractive", process.command)
         self.assertTrue(hold.release_and_verify())
         self.assertTrue(process.released)
         self.assertTrue(hold.outcome["clean_release"])
@@ -231,11 +231,11 @@ class TargetProfileHoldTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "no retry"):
             hold.release_and_verify()
 
-    def test_cancelled_credential_is_no_effect_not_partial(self):
+    def test_unusable_stored_credential_is_no_effect_not_partial(self):
         process = FakeHold(["HOLD_AWAITING_CREDENTIAL", "HOLD_BLOCKED_NO_EFFECT"], exit_code=3)
         hold = make(process, States(state()))
         hold.preflight()
-        with self.assertRaisesRegex(RuntimeError, "credential not supplied"):
+        with self.assertRaisesRegex(RuntimeError, "no usable stored credential"):
             hold.acquire()
         self.assertTrue(hold.release_and_verify())
         self.assertFalse(hold.outcome["acquired"])

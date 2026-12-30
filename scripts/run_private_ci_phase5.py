@@ -76,6 +76,9 @@ from agent_controller.private_ci_runner_readback import read_all_runner_items
 from agent_controller.private_ci_runner_tree_snapshot import (
     runner_generation_snapshot_sha256,
 )
+from agent_controller.private_ci_target_credential import (
+    require_stored_target_credential,
+)
 
 
 PHASE4_RESULT_FILENAME = "issue225-phase4-result.json"
@@ -868,6 +871,11 @@ def command_apply(expected_plan_sha256: str) -> int:
         raise RuntimeError(
             "Phase 4 result already consumed by Phase 5; dispatch must not be retried"
         )
+
+    # #362: a missing or stale credential must not burn the one-time approval.
+    require_stored_target_credential(
+        _completed, _controller_repo_root(), "Phase 5"
+    )
 
     _acquire_phase5_ownership(
         plan_sha=plan_sha,
