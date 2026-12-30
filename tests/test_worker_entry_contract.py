@@ -75,7 +75,7 @@ RULE_OWNERS = {
     5: ("issue:200",),
     6: ("issue:120", "doc:workstream-isolation.md"),
     7: ("issue:256", "issue:168", "issue:55"),
-    8: ("issue:216", "issue:195"),
+    8: ("issue:216", "issue:195", "issue:362"),
     9: ("text:BASELINE §8",),
     10: ("issue:12", "issue:179"),
     11: ("doc:PUBLIC_REPOSITORY_READINESS.md",),
