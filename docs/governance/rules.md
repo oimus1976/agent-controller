@@ -26,7 +26,7 @@ If a condition fails or cannot be read, stop and ask the human. Never bypass bra
 These stay human-only:
 
 - Ready and merge for a PR that changes what workers may do: agent rules (`AGENTS.md`, `docs/governance/`), CI and repository configuration (`.github/`), or code and tests that decide permission, credential, approval, or review state.
-- Release, deploy, visibility changes, credential or secret administration, paid usage, destructive cleanup, owner-machine effects, and every other LEVEL 3 effect.
+- Release, deploy, visibility changes, credential or secret administration, paid usage, destructive cleanup, owner-machine effects, and every other LEVEL 3 effect. The only exception is a local CI job inside a standing permission (rule 8).
 
 Other writes:
 
@@ -96,7 +96,13 @@ Implementation and review must remain independent.
 - Any live or owner-machine effect needs a separate explicit human authorization for the exact plan. Examples include runner registration, workflow dispatch, archive apply, account or ACL changes, and target execution.
 - Consumed, failed, or uncertain authority is never reused or retried automatically. Merging a code fix does not authorize a live retry.
 - Operator-facing commands must pass the deterministic operator-step gate before they are presented as executable.
-- Owners: [#216](https://github.com/oimus1976/agent-controller/issues/216), [#195](https://github.com/oimus1976/agent-controller/issues/195).
+- **Exception: standing permission for local CI.** The owner may permit local CI in advance. The permission names one private repository, one pinned workflow version, one job at a time, a daily limit of at most 10 jobs, and an expiry of at most 90 days.
+  - Inside that scope, [`private_ci_autorun.py`](../../scripts/private_ci_autorun.py) may register a one-job runner, dispatch the workflow, run the job, and clean up its own runner, processes, and job folder without a per-job approval.
+  - It stops when the permission has expired, the request is outside the scope, or the state is unknown. It never retries a job.
+  - Only the owner creates, changes, renews, or resumes a permission, through the elevated setup. Anyone may stop it.
+  - The permission covers no other live or owner-machine effect. It never covers Ready, merge, release, public repositories, or paid usage.
+  - Runbook: [`private-ci-autorun.md`](../operations/private-ci-autorun.md).
+- Owners: [#216](https://github.com/oimus1976/agent-controller/issues/216), [#195](https://github.com/oimus1976/agent-controller/issues/195). [#362](https://github.com/oimus1976/agent-controller/issues/362) owns the standing permission.
 
 ## 9. Exact-head evidence and invalidation
 

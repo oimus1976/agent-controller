@@ -1,6 +1,6 @@
 # 非公開Windows CI: 専用アカウントの資格情報
 
-状態: 運用メモ（[#362](https://github.com/oimus1976/agent-controller/issues/362)）。実機操作の権限は変えない。登録、Phase 4 / 5、後片付けは、これまでどおり計画ごとの本人の承認が必要（[規則§8](../governance/rules.md)）。
+状態: 運用メモ（[#362](https://github.com/oimus1976/agent-controller/issues/362)）。実機操作の権限は変えない。登録、Phase 4 / 5、後片付けは、これまでどおり計画ごとの本人の承認が必要（[規則§8](../governance/rules.md)）。例外は、本人が事前に許可した[自動運転](private-ci-autorun.md)だけ。
 
 ## 仕組み
 
