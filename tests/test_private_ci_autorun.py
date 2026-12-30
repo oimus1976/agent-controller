@@ -157,7 +157,7 @@ class FakeMachine:
         if self.sweep_error:
             raise self.sweep_error
 
-    def unlock(self, job_dir):
+    def remove_as_target(self, job_dir):
         # Before the sweep, a process of the job could lock the folder again.
         self.locked = not self.swept
 
@@ -400,6 +400,19 @@ class PermissionTests(unittest.TestCase):
                 autorun.load_permission(path, host="HOST", now=NOW)
             with self.assertRaises(autorun.Stop):
                 autorun.load_permission(path.with_name("missing"), host="HOST", now=NOW)
+
+
+class RemoveAsTargetTests(unittest.TestCase):
+    def test_only_a_hanging_removal_stops_here(self):
+        with tempfile.TemporaryDirectory() as folder:
+            machine = autorun.Machine(permission(), Path(folder), Path(folder))
+            for code in (0, 1, None):
+                process = mock.Mock(**{"exit_code.return_value": code})
+                with self.subTest(code), mock.patch.object(machine, "_launch", return_value=process) as launch:
+                    with self.assertRaises(autorun.Stop) if code is None else contextlib.nullcontext():
+                        machine.remove_as_target(Path(folder))
+                    process.end.assert_called_once_with()
+                    self.assertIn(f'remove-folder "{folder}"', launch.call_args.args[0])
 
 
 class CommandTests(unittest.TestCase):

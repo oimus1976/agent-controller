@@ -52,7 +52,7 @@ class MachineTests(unittest.TestCase):
             stream.write("x")
         os.chmod(deep + "\\object", 0o444)
         subprocess.run(["cmd.exe", "/c", "mklink", "/J", str(job / "link"), str(outside)], check=True, capture_output=True)
-        autorun.Machine(permission(), self.root, self.root).remove(job)
+        self.assertEqual(autorun.main(["remove-folder", str(job)]), 0)
         self.assertFalse(job.exists())
         self.assertEqual((outside / "keep.txt").read_text(), "keep")
 
@@ -131,7 +131,7 @@ class MachineTests(unittest.TestCase):
         self.assertFalse(machine.account_in_use())
         with self.assertRaises(PermissionError):
             os.listdir(job / "_work" / "closed")
-        machine.unlock(job)
+        machine.remove_as_target(job)
         while machine.account_in_use() and time.monotonic() < deadline:
             time.sleep(0.5)
         self.assertFalse(machine.account_in_use())

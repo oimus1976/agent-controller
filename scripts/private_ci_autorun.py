@@ -426,6 +426,18 @@ def end_own_processes(timeout: float = 30) -> bool:
         time.sleep(0.5)
 
 
+def remove_tree(folder: Path) -> None:
+    def writable(function, path, error):
+        # Git marks its object files read-only.
+        os.chmod(path, stat.S_IWRITE)
+        function(path)
+
+    if folder.exists():
+        # rmtree removes links and junctions themselves and never follows them.
+        # The prefix lifts the 260-character limit that build outputs exceed.
+        shutil.rmtree(f"\\\\?\\{folder}", onexc=writable)
+
+
 class Machine:
     program = Path(__file__).resolve()
 
@@ -497,29 +509,18 @@ class Machine:
             raise Stop("保存した資格情報が別のアカウントのものです")
         return ContainedProcess(user, password, command, cwd)
 
-    def end_account_processes(self) -> None:
+    def _run_as_target(self, arguments: str, timeout: float) -> int | None:
         # pythonw has no console, so no console host of the account appears.
         python = Path(sys.executable).with_name("pythonw.exe")
-        process = self._launch(f'"{python}" -I -B "{self.program}" end-own-processes', self.program.parent)
+        process = self._launch(f'"{python}" -I -B "{self.program}" {arguments}', self.program.parent)
         try:
-            code = process.exit_code(60)
+            return process.exit_code(timeout)
         finally:
             process.end()
-        if code != 0:
+
+    def end_account_processes(self) -> None:
+        if self._run_as_target("end-own-processes", 60) != 0:
             raise Stop("専用アカウントのプロセスを全て終了できません")
-
-    def unlock(self, job_dir: Path) -> None:
-        """Give the broker access again to folders that the job closed for others.
-
-        Only their owner, the target account, may do that. Whatever stays closed
-        makes ``remove`` fail, so the exit code does not matter here.
-        """
-        if job_dir.exists():
-            process = self._launch(f'icacls.exe "\\\\?\\{job_dir}\\*" /reset /T /C /Q /L', self.program.parent)
-            try:
-                process.exit_code(CLEANUP_TIMEOUT)
-            finally:
-                process.end()
 
     def save_logs(self, job_dir: Path) -> None:
         """Keep the runner's own logs of an uncertain job; clean-up deletes the rest."""
@@ -529,16 +530,17 @@ class Machine:
             for path in (job_dir / "console.log", *(job_dir / "_diag").glob("*.log")):
                 shutil.copyfile(path, target / path.name)
 
-    def remove(self, job_dir: Path) -> None:
-        def writable(function, path, error):
-            # Git marks its object files read-only.
-            os.chmod(path, stat.S_IWRITE)
-            function(path)
+    def remove_as_target(self, job_dir: Path) -> None:
+        """Let the target account delete what it may have closed for the broker.
 
-        if job_dir.exists():
-            # rmtree removes links and junctions themselves and never follows them.
-            # The prefix lifts the 260-character limit that build outputs exceed.
-            shutil.rmtree(f"\\\\?\\{job_dir}", onexc=writable)
+        ``remove`` runs afterwards and fails on anything that is still there, so
+        only a hanging process matters here.
+        """
+        if job_dir.exists() and self._run_as_target(f'remove-folder "{job_dir}"', CLEANUP_TIMEOUT) is None:
+            raise Stop("作業フォルダーを時間内に消せません")
+
+    def remove(self, job_dir: Path) -> None:
+        remove_tree(job_dir)
 
     @contextlib.contextmanager
     def awake(self):
@@ -741,7 +743,7 @@ class Autorun:
 
     def _clean_up_machine(self, record: dict) -> None:
         self.machine.end_account_processes()
-        self.machine.unlock(self.job_dir(record))
+        self.machine.remove_as_target(self.job_dir(record))
         self._wait(lambda: not self.machine.account_in_use(), CLEANUP_TIMEOUT, "専用アカウントのプロセスが残っています")
         self.machine.remove(self.job_dir(record))
 
@@ -835,13 +837,20 @@ def _elevated() -> bool:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Unattended private Windows CI (#362)")
-    parser.add_argument("command", choices=("tick", "stop", "status", "recover", "end-own-processes"))
-    command = parser.parse_args(argv).command
+    parser.add_argument("command", choices=("tick", "stop", "status", "recover", "end-own-processes", "remove-folder"))
+    parser.add_argument("folder", nargs="?", type=Path)
+    options = parser.parse_args(argv)
+    command = options.command
+    if (command == "remove-folder") != (options.folder is not None):
+        parser.error("only remove-folder takes a folder")
     if os.name != "nt":
         parser.error("Windows is required")
 
     if command == "end-own-processes":
         return 0 if end_own_processes() else 1
+    if command == "remove-folder":
+        remove_tree(options.folder)
+        return 0
     if command == "recover" and not _elevated():
         print("RECOVER_FAILED: 再開は、本人が初期設定から行います")
         return 1
