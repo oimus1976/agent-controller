@@ -17,6 +17,7 @@ from agent_controller.workstream import (
     WorkstreamBinding,
     validate_branch_workstream,
     validate_dependency_reference,
+    validate_issue_workstream,
     validate_operation_workstream,
     validate_pr_workstream,
     validate_task_workstream,
@@ -30,6 +31,7 @@ class WorkstreamContractTests(unittest.TestCase):
             repo="oimus1976/agent-controller",
             root_work_item_ref="github:issue:116",
             task_ids=("issue-116-live",),
+            github_issues=(116,),
             github_prs=(117,),
             branch_refs=("refs/heads/feat/live-jules",),
         )
@@ -42,6 +44,38 @@ class WorkstreamContractTests(unittest.TestCase):
             branch_refs=("refs/heads/chore/post-merge-local-closeout",),
             depends_on_workstream_ids=("starter-closeout",),
         )
+
+    def test_issue_membership_is_explicit(self):
+        self.assertTrue(
+            validate_issue_workstream(
+                binding=self.a,
+                repo="oimus1976/agent-controller",
+                issue=116,
+            ).valid
+        )
+        wrong = validate_issue_workstream(
+            binding=self.a,
+            repo="oimus1976/agent-controller",
+            issue=118,
+        )
+        self.assertFalse(wrong.valid)
+        self.assertEqual("ISSUE_NOT_IN_WORKSTREAM", wrong.reason)
+
+    def test_issue_collection_rejects_boolean_and_duplicates(self):
+        with self.assertRaises(ValueError):
+            WorkstreamBinding(
+                "lane",
+                "o/r",
+                "github:issue:1",
+                github_issues=(True,),
+            )
+        with self.assertRaises(ValueError):
+            WorkstreamBinding(
+                "lane",
+                "o/r",
+                "github:issue:1",
+                github_issues=(1, 1),
+            )
 
     def _task(self, task_id="issue-116-live", repo="oimus1976/agent-controller"):
         return TaskBinding(
