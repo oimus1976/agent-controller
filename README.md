@@ -12,7 +12,7 @@ The repository is currently undergoing a public-readiness audit. See [`docs/PUBL
 
 ## Validation
 
-Draft PRを1操作ずつ進める入口は [`advance-pr` 操作手順](docs/operations/advance-pr.md) を参照してください。CI・独立レビュー・修正要求を既存機能で進め、Ready/mergeの手前で止まり、続きは [規則§2](docs/governance/rules.md) の条件に従います。
+PRの正式判定を読む方法は [`advance-pr` の手順](docs/operations/advance-pr.md) を参照してください。読み取り専用で、Readyとマージは [規則§2](docs/governance/rules.md) の条件に従います。
 
 The deterministic test suite uses Python 3.12 and needs no other packages:
 

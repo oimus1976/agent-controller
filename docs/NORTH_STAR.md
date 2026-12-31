@@ -10,7 +10,7 @@ This document restates the product direction. It does not replace the owning Iss
 |---|---|---|
 | Starting work, worktrees, waiting for CI and review, remediation rounds, notifications, the list of running work | An existing tool, currently [T3 Code](https://github.com/pingdotgg/t3code) | Runs the AI command-line tools with the owner's own subscriptions |
 | Rules for workers | This repository | [`governance/rules.md`](governance/rules.md) |
-| The verdict on a PR's exact head: CI and independent review | This repository | `inspect-pr`, owned by [#194](https://github.com/oimus1976/agent-controller/issues/194) |
+| The verdict on a PR's exact head: CI and independent review | This repository | `inspect-pr` and the read-only [`advance-pr`](operations/advance-pr.md), owned by [#194](https://github.com/oimus1976/agent-controller/issues/194) |
 | Local closeout after a merge | This repository | [`governance/post-merge-closeout.md`](governance/post-merge-closeout.md) |
 | Windows CI for private repositories on the owner's machine | This repository | [Autorun](operations/private-ci-autorun.md) inside the owner's standing permission. Change it only when it breaks. |
 | Release, deploy, credentials, paid usage, destructive and other LEVEL 3 effects | Human | [ADR #90](https://github.com/oimus1976/agent-controller/issues/90) |
@@ -56,11 +56,9 @@ Known limits:
 - Nothing technical stops a worker from merging early. That depends on workers following the rules.
 - T3 Code is beta software.
 
-## Next steps
+## Removed code
 
-1. Remove the `advance-pr` loop that T3 Code replaces, and keep its read-only verdict.
-
-The staged private-CI pilot code, the Jules connection and the unused parts are already removed. The last `main` that contains them is tagged `archive/private-ci-pilot-2026-12-31` for the pilot and `archive/orchestration-2026-12-31` for the rest.
+The staged private-CI pilot code, the Jules connection, the unused parts, and the code that requested reviews and fixes, waited, watched and notified are removed. The last `main` that contains them is tagged `archive/private-ci-pilot-2026-12-31` for the pilot and `archive/orchestration-2026-12-31` for the rest.
 
 The collection of AI usage limits and its publication to Life Dashboard ([#333](https://github.com/oimus1976/agent-controller/issues/333)) is on hold until the owner decides whether it is still needed.
 
