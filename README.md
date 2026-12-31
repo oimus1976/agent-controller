@@ -1,8 +1,8 @@
 # agent-controller
 
-Human-on-the-loop controller for orchestrating AI agents through GitHub.
+Rules and evidence checks for AI agents that work through GitHub.
 
-Agent Controller is an experimental, safety-first controller for coordinating bounded work across AI providers while keeping GitHub state and deterministic evidence separate from provider self-reporting.
+An existing tool, currently [T3 Code](https://github.com/pingdotgg/t3code), runs the AI workers. Agent Controller holds the rules they follow and decides from GitHub state, CI and independent review, not from provider self-reporting, whether a pull request's exact head passed. See [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md).
 
 ## Status
 
