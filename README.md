@@ -14,14 +14,11 @@ The repository is currently undergoing a public-readiness audit. See [`docs/PUBL
 
 Draft PRを1操作ずつ進める入口は [`advance-pr` 操作手順](docs/operations/advance-pr.md) を参照してください。CI・独立レビュー・修正要求を既存機能で進め、Ready/mergeの手前で止まり、続きは [規則§2](docs/governance/rules.md) の条件に従います。
 
-The deterministic test suite uses Python 3.12. Install the pinned runtime/test dependencies first:
+The deterministic test suite uses Python 3.12 and needs no other packages:
 
 ```text
-python -m pip install -r requirements.txt
 python -m unittest discover -s tests -v
 ```
-
-The workflow-aware private-CI authority checks use the pinned PyYAML dependency from `requirements.txt`; owner-machine Phase 0/5 tooling must use the same dependency set.
 
 The Windows junction containment regression is also run separately in GitHub Actions on `windows-latest`.
 

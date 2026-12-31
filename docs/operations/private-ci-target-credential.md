@@ -1,12 +1,12 @@
 # 非公開Windows CI: 専用アカウントの資格情報
 
-状態: 運用メモ（[#362](https://github.com/oimus1976/agent-controller/issues/362)）。実機操作の権限は変えない。登録、Phase 4 / 5、後片付けは、これまでどおり計画ごとの本人の承認が必要（[規則§8](../governance/rules.md)）。例外は、本人が事前に許可した[自動運転](private-ci-autorun.md)だけ。
+状態: 運用メモ（[#362](https://github.com/oimus1976/agent-controller/issues/362)）。実機操作の権限は変えない。資格情報を使うのは、本人が事前に許可した[自動運転](private-ci-autorun.md)だけ。ほかの実機操作には、計画ごとの本人の承認が必要（[規則§8](../governance/rules.md)）。
 
 ## 仕組み
 
-- Phase 0 / 4 / 5 は、`ac-runner` の資格情報を保存先から読む。入力画面は開かない。
+- 自動運転は、`ac-runner` の資格情報を保存先から読む。入力画面は開かない。
 - 保存先は broker アカウントのプロファイル内の `.agent-controller\private-ci`。Windows の DPAPI で暗号化され、復号できるのは同じ端末の broker アカウントだけ。
-- 保存がない、壊れている、権限が広すぎる、ログオンできない場合は停止する。Phase 4 / 5 では1回限りの承認を消費する前に止まる。
+- 保存がない、壊れている、権限が広すぎる、ログオンできない場合は停止する。
 
 ## 初期設定（本人が1回だけ実行）
 

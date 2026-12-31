@@ -60,9 +60,10 @@ Known limits:
 
 ## Next steps
 
-1. Remove the staged private-CI pilot code. The last `main` that contains it is tagged `archive/private-ci-pilot-2026-12-31`.
-2. Take one larger request through a remediation round with a single GitHub review per head.
-3. If that works, remove the code that T3 Code replaces, such as the `advance-pr` loop, and the Jules-only connection.
+1. Take one larger request through a remediation round with a single GitHub review per head.
+2. If that works, remove the code that T3 Code replaces, such as the `advance-pr` loop, and the Jules-only connection.
+
+The staged private-CI pilot code is already removed. The last `main` that contains it is tagged `archive/private-ci-pilot-2026-12-31`.
 
 The collection of AI usage limits and its publication to Life Dashboard ([#333](https://github.com/oimus1976/agent-controller/issues/333)) is on hold until the owner decides whether it is still needed.
 
