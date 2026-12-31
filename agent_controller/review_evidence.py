@@ -1,15 +1,10 @@
 from __future__ import annotations
 
-import json
 from dataclasses import asdict, dataclass
-from typing import Any, Mapping, Sequence
-
-from .binding_validator import validate_operation_binding
-from .provider_contract import ProviderOperationRef, TaskBinding
+from typing import Any, Mapping
 
 
 CANONICAL_REVIEW_SCHEMA = "agent-controller/review-evidence/v1"
-JULES_REVIEW_SCHEMA = "agent-controller/jules-review/v1"
 REQUIRED_GITHUB_SURFACES = (
     "formal_reviews",
     "issue_comments",
@@ -83,152 +78,6 @@ def _valid_sha(value: Any) -> bool:
         isinstance(value, str)
         and len(value) == 40
         and all(character in "0123456789abcdefABCDEF" for character in value)
-    )
-
-
-def build_jules_review_evidence(
-    *,
-    task: TaskBinding,
-    operation: ProviderOperationRef,
-    repo: str,
-    pr: int,
-    current_head_sha: str,
-    session: Mapping[str, Any],
-    activities: Sequence[Mapping[str, Any]],
-    activities_complete: bool,
-    fresh_session: bool,
-    implementation_operation_id: str | None,
-) -> ProviderReviewEvidence:
-    """Normalize a bound Jules review without trusting relayed GitHub prose.
-
-    The caller must obtain ``session`` and every activity through the official
-    read APIs. Pagination completeness is explicit because an empty final page
-    and a truncated read are materially different evidence. The structured
-    result must carry a positive integer reviewed_pr matching the target PR.
-    """
-
-    errors: list[str] = []
-    binding = validate_operation_binding(task=task, operation=operation)
-    if not binding.valid:
-        errors.append(binding.reason or "OPERATION_BINDING_INVALID")
-    if task.provider != "jules" or operation.provider != "jules":
-        errors.append("PROVIDER_NOT_JULES")
-    if task.requested_capability != "REVIEW":
-        errors.append("TASK_CAPABILITY_NOT_REVIEW")
-    if task.repo != repo:
-        errors.append("REPOSITORY_MISMATCH")
-    if task.expected_start_sha != current_head_sha:
-        errors.append("EXPECTED_HEAD_MISMATCH")
-    if not _valid_sha(current_head_sha):
-        errors.append("CURRENT_HEAD_MALFORMED")
-    if not isinstance(pr, int) or isinstance(pr, bool) or pr <= 0:
-        errors.append("PR_IDENTITY_MALFORMED")
-
-    session_id = operation.provider_operation_id.removeprefix("sessions/")
-    session_name = session.get("name")
-    session_state = session.get("state")
-    if session_name != f"sessions/{session_id}":
-        errors.append("SESSION_IDENTITY_MISMATCH")
-    if session_state != "COMPLETED":
-        errors.append("SESSION_NOT_COMPLETED")
-    if activities_complete is not True:
-        errors.append("ACTIVITIES_INCOMPLETE")
-    if fresh_session is not True:
-        errors.append("REVIEW_SESSION_NOT_FRESH")
-
-    expected_prefix = f"sessions/{session_id}/activities/"
-    completion_count = 0
-    results: list[Mapping[str, Any]] = []
-    for activity in activities:
-        if not isinstance(activity, Mapping):
-            errors.append("ACTIVITY_MALFORMED")
-            continue
-        name = activity.get("name")
-        activity_id = activity.get("id")
-        if (
-            not isinstance(activity_id, str)
-            or not activity_id
-            or name != f"{expected_prefix}{activity_id}"
-        ):
-            errors.append("ACTIVITY_SESSION_MISMATCH")
-        if "sessionCompleted" in activity:
-            if not isinstance(activity.get("sessionCompleted"), Mapping):
-                errors.append("SESSION_COMPLETION_MALFORMED")
-            completion_count += 1
-        message_event = activity.get("agentMessaged")
-        if message_event is not None:
-            if activity.get("originator") != "agent" or not isinstance(message_event, Mapping):
-                errors.append("REVIEW_RESULT_ORIGIN_INVALID")
-                continue
-            message = message_event.get("agentMessage")
-            if not isinstance(message, str):
-                errors.append("REVIEW_RESULT_MESSAGE_MALFORMED")
-                continue
-            try:
-                candidate = json.loads(message)
-            except json.JSONDecodeError:
-                if JULES_REVIEW_SCHEMA in message:
-                    errors.append("REVIEW_RESULT_JSON_MALFORMED")
-                continue
-            if isinstance(candidate, Mapping) and candidate.get("schema") == JULES_REVIEW_SCHEMA:
-                results.append(candidate)
-    if completion_count == 0:
-        errors.append("SESSION_COMPLETION_MISSING")
-    elif completion_count > 1:
-        errors.append("SESSION_COMPLETION_AMBIGUOUS")
-
-    if len(results) != 1:
-        errors.append("REVIEW_RESULT_MISSING" if not results else "REVIEW_RESULT_AMBIGUOUS")
-        result: Mapping[str, Any] = {}
-    else:
-        result = results[0]
-    reviewed_pr = result.get("reviewed_pr")
-    if not isinstance(reviewed_pr, int) or isinstance(reviewed_pr, bool) or reviewed_pr <= 0:
-        errors.append("REVIEWED_PR_MALFORMED")
-    elif reviewed_pr != pr:
-        errors.append("REVIEWED_PR_MISMATCH")
-    reviewed_sha = result.get("reviewed_head_sha")
-    verdict = result.get("verdict")
-    findings = result.get("findings")
-    if reviewed_sha != current_head_sha:
-        errors.append("REVIEWED_HEAD_MISMATCH")
-    if verdict not in {"CLEAN", "BLOCKING"}:
-        errors.append("REVIEW_VERDICT_MALFORMED")
-        verdict = "UNCERTAIN"
-    if (
-        not isinstance(findings, list)
-        or any(not isinstance(item, str) or not item.strip() for item in findings)
-    ):
-        errors.append("REVIEW_FINDINGS_MALFORMED")
-    elif verdict == "CLEAN" and findings:
-        errors.append("CLEAN_REVIEW_HAS_FINDINGS")
-    elif verdict == "BLOCKING" and not findings:
-        errors.append("BLOCKING_REVIEW_HAS_NO_FINDINGS")
-
-    independence = "VERIFIED_DIFFERENT_OPERATION"
-    if not implementation_operation_id:
-        independence = "UNKNOWN"
-        errors.append("IMPLEMENTATION_OPERATION_UNKNOWN")
-    elif implementation_operation_id == operation.operation_id:
-        independence = "SELF_REVIEW"
-        errors.append("REVIEW_REUSES_IMPLEMENTATION_OPERATION")
-
-    # The official Jules create-session API binds a branch, while Controller
-    # verifies that branch at dispatch. It does not currently return the
-    # checkout SHA, so this distinction remains visible to policy/diagnostics.
-    binding_strength = "CONTROLLER_PRE_DISPATCH_EXACT_HEAD"
-    complete = not errors
-    return ProviderReviewEvidence(
-        provider="jules",
-        provider_operation_id=operation.provider_operation_id,
-        repo=repo,
-        pr=pr,
-        reviewed_head_sha=reviewed_sha if _valid_sha(reviewed_sha) else "",
-        verdict=verdict if complete else "UNCERTAIN",
-        complete=complete,
-        independence=independence,
-        binding_strength=binding_strength,
-        errors=tuple(errors),
     )
 
 

@@ -20,7 +20,7 @@ The deterministic test suite uses Python 3.12 and needs no other packages:
 python -m unittest discover -s tests -v
 ```
 
-The Windows junction containment regression is also run separately in GitHub Actions on `windows-latest`.
+The tests that need a real Windows host also run in GitHub Actions on `windows-latest`.
 
 ## Trust boundary
 

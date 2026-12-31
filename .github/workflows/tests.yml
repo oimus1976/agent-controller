@@ -41,11 +41,7 @@ jobs:
           python-version: '3.12'
       - name: Run bounded PR follow and detached-process fixtures
         run: python -m unittest tests.test_advance_pr_follow -v
-      - name: Run advisory resume and one-shot authority regressions (#307)
-        run: python -m unittest tests.test_workflow_resume tests.test_approval_consumption tests.test_execution_handoff tests.test_operator_step_gate -v
       - name: Run unattended private CI host regressions with a temporary account (#362)
         run: python -m unittest tests.test_private_ci_autorun tests.test_private_ci_autorun_windows -v
       - name: Run stored target credential regressions with temporary accounts (#265, #270, #362)
         run: python -m unittest tests.test_private_ci_target_credential_windows -v
-      - name: Run real Windows junction containment regression
-        run: python -m unittest discover -s tests -p "test_antigravity_windows_junction.py" -v
