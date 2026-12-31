@@ -43,27 +43,24 @@ Ready / merge under rules §2; human-final effects by the human
 
 ## Where this stands
 
-Two requests went through T3 Code on 2026-12-30 and 2026-12-31. Both reached a Draft PR with no human action in between: life-dashboard #209 in about 7 minutes, and [#182](https://github.com/oimus1976/agent-controller/issues/182) in 29 minutes including CI.
+Four requests went through T3 Code on 2026-12-30 and 2026-12-31. All reached a Draft PR with no human action in between, in 6 to 29 minutes. One of them went through a remediation round, with one GitHub review per head before Ready. The [request template](operations/t3-code-request-template.md) comes from these runs.
 
 Not shown yet:
 
-- a remediation round, because neither review had findings;
-- resuming the implementer when CI or a GitHub review finishes;
-- one review per head. The second trial used three: inside T3 Code, on request in GitHub, and automatically when the PR became Ready. The review inside T3 Code left no evidence that `inspect-pr` could read;
-- turning a short request into the full instruction. Both were written by hand.
+- a second remediation round, a CI failure, or a run that stops partway;
+- turning a short request into the full instruction. Each was written by hand.
 
 Known limits:
 
-- In the workflow tried so far, another worker, such as Claude, implements and Codex reviews on GitHub. The verdict can also take Controller-bound evidence from other providers ([rules §4](governance/rules.md)), but the `inspect-pr` command has no input for it yet.
+- In the workflow tried so far, another worker, such as Claude, implements and Codex reviews on GitHub. Reviews from other providers do not count toward the verdict, because no connection reads them ([rules §4](governance/rules.md)).
 - Nothing technical stops a worker from merging early. That depends on workers following the rules.
 - T3 Code is beta software.
 
 ## Next steps
 
-1. Take one larger request through a remediation round with a single GitHub review per head.
-2. If that works, remove the code that T3 Code replaces, such as the `advance-pr` loop, and the Jules-only connection.
+1. Remove the `advance-pr` loop that T3 Code replaces, and keep its read-only verdict.
 
-The staged private-CI pilot code is already removed. The last `main` that contains it is tagged `archive/private-ci-pilot-2026-12-31`.
+The staged private-CI pilot code, the Jules connection and the unused parts are already removed. The last `main` that contains them is tagged `archive/private-ci-pilot-2026-12-31` for the pilot and `archive/orchestration-2026-12-31` for the rest.
 
 The collection of AI usage limits and its publication to Life Dashboard ([#333](https://github.com/oimus1976/agent-controller/issues/333)) is on hold until the owner decides whether it is still needed.
 

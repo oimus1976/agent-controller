@@ -2,15 +2,10 @@ import unittest
 import json
 
 from agent_controller.inspector import build_canonical_review_evidence, classify_pr
-from agent_controller.provider_contract import (
-    ObjectiveScope,
-    ProviderOperationRef,
-    TaskBinding,
-)
 from agent_controller.review_evidence import (
     REQUIRED_GITHUB_SURFACES,
+    ProviderReviewEvidence,
     ReviewSurfaceStatus,
-    build_jules_review_evidence,
     canonical_review_from_mapping,
 )
 
@@ -19,72 +14,21 @@ HEAD = "a" * 40
 REPO = "oimus1976/agent-controller"
 
 
-def task():
-    return TaskBinding(
-        controller_task_id="review-255",
-        operation_id="jules-review-255",
-        provider="jules",
-        repo=REPO,
-        expected_start_ref="refs/heads/issue-254-pilot-freeze-behavior-tests",
-        expected_start_sha=HEAD,
-        objective_scope=ObjectiveScope(),
-        requested_capability="REVIEW",
-        allowed_effects=("SESSION_CREATE",),
-        forbidden_effects=("CREATE_COMMIT", "PUBLISH_BRANCH", "MERGE"),
-        approval_policy_id="review-only-v1",
-        created_at="2026-09-29T00:00:00Z",
-    )
-
-
-def operation():
-    return ProviderOperationRef(
-        provider="jules",
-        provider_operation_id="session-255",
-        provider_url="https://jules.google.com/session/session-255",
-        controller_task_id="review-255",
-        operation_id="jules-review-255",
-    )
-
-
-def activities(*, reviewed_pr=255, reviewed_head_sha=HEAD, verdict="CLEAN", findings=None):
-    result = {
-        "schema": "agent-controller/jules-review/v1",
-        "reviewed_pr": reviewed_pr,
-        "reviewed_head_sha": reviewed_head_sha,
-        "verdict": verdict,
-        "findings": [] if findings is None else findings,
-    }
-    return [
-        {
-            "name": "sessions/session-255/activities/result",
-            "id": "result",
-            "originator": "agent",
-            "agentMessaged": {"agentMessage": json.dumps(result)},
-        },
-        {
-            "name": "sessions/session-255/activities/complete",
-            "id": "complete",
-            "originator": "agent",
-            "sessionCompleted": {},
-        },
-    ]
-
-
-def jules(**overrides):
+def provider_review(verdict="CLEAN", **overrides):
+    """Evidence from a reviewer other than Codex. No live connection produces it now."""
     values = {
-        "task": task(),
-        "operation": operation(),
+        "provider": "example",
+        "provider_operation_id": "session-255",
         "repo": REPO,
         "pr": 255,
-        "current_head_sha": HEAD,
-        "session": {"name": "sessions/session-255", "state": "COMPLETED"},
-        "activities": activities(),
-        "activities_complete": True,
-        "fresh_session": True,
-        "implementation_operation_id": "claude-implementation-254",
+        "reviewed_head_sha": HEAD,
+        "verdict": verdict,
+        "complete": True,
+        "independence": "VERIFIED_DIFFERENT_OPERATION",
+        "binding_strength": "CONTROLLER_PRE_DISPATCH_EXACT_HEAD",
     }
     values.update(overrides)
-    return build_jules_review_evidence(**values)
+    return ProviderReviewEvidence(**values)
 
 
 def surfaces():
@@ -116,8 +60,8 @@ class ReviewEvidenceTests(unittest.TestCase):
             )
         )
 
-    def test_bound_complete_jules_clean_can_feed_canonical_inspector(self):
-        provider = jules()
+    def test_bound_complete_provider_clean_can_feed_canonical_inspector(self):
+        provider = provider_review()
         self.assertTrue(provider.complete)
         self.assertEqual("VERIFIED_DIFFERENT_OPERATION", provider.independence)
 
@@ -154,7 +98,7 @@ class ReviewEvidenceTests(unittest.TestCase):
             issue_comments=[],
             review_threads_graphql=[],
             surfaces=surfaces(),
-            provider_review_evidence=(jules(),),
+            provider_review_evidence=(provider_review(),),
         ).to_dict()
 
         for field, value in (
@@ -174,9 +118,7 @@ class ReviewEvidenceTests(unittest.TestCase):
                 )
 
     def test_serialized_clean_verdict_cannot_hide_blocking_provider(self):
-        blocking_provider = jules(
-            activities=activities(verdict="BLOCKING", findings=["P1: regression"])
-        )
+        blocking_provider = provider_review("BLOCKING")
         snapshot = build_canonical_review_evidence(
             repo=REPO,
             pr_number=255,
@@ -216,7 +158,7 @@ class ReviewEvidenceTests(unittest.TestCase):
             issue_comments=[],
             review_threads_graphql=[],
             surfaces=surfaces(),
-            provider_review_evidence=(jules(),),
+            provider_review_evidence=(provider_review(),),
         ).to_dict()
         snapshot["provider_reviews"][0]["verdict"] = "UNCERTAIN"
 
@@ -238,7 +180,7 @@ class ReviewEvidenceTests(unittest.TestCase):
             issue_comments=[],
             review_threads_graphql=[],
             surfaces=surfaces(),
-            provider_review_evidence=(jules(),),
+            provider_review_evidence=(provider_review(),),
         ).to_dict()
         self.assertEqual("CLEAN", snapshot["verdict"])
 
@@ -253,61 +195,8 @@ class ReviewEvidenceTests(unittest.TestCase):
         )
 
 
-    def test_jules_review_cannot_be_retargeted_to_same_head_other_pr(self):
-        source = jules()
-        self.assertTrue(source.complete)
-        self.assertEqual("CLEAN", source.verdict)
-        retargeted = jules(pr=256)
-        self.assertFalse(retargeted.complete)
-        self.assertEqual("UNCERTAIN", retargeted.verdict)
-        self.assertIn("REVIEWED_PR_MISMATCH", retargeted.errors)
-        canonical = build_canonical_review_evidence(
-            repo=REPO, pr_number=256, head_sha=HEAD,
-            reviews=[], issue_comments=[], review_threads_graphql=[],
-            surfaces=surfaces(), provider_review_evidence=(retargeted,),
-        )
-        self.assertFalse(canonical.collection_complete)
-        self.assertEqual("UNCERTAIN", canonical.verdict)
-        self.assertIn("REVIEWED_PR_MISMATCH", canonical.errors)
-        self.assertEqual("NEEDS_REVIEW", classify_pr({
-            "repo": REPO, "pr": 256, "head_sha": HEAD,
-            "state": "open", "merged": False, "scope_status": "SATISFIED",
-            "actions_ci_status": "PASS", "canonical_review_evidence": canonical.to_dict(),
-        }))
-
-    def test_jules_missing_or_malformed_reviewed_pr_fails_closed(self):
-        identities = ({}, *({"reviewed_pr": value} for value in (
-            None, 0, -1, False, True, "255", [], {}, [255], 255.0,
-        )))
-        for identity in identities:
-            with self.subTest(identity=identity):
-                records = activities()
-                result = json.loads(records[0]["agentMessaged"]["agentMessage"])
-                result.pop("reviewed_pr")
-                result.update(identity)
-                records[0]["agentMessaged"]["agentMessage"] = json.dumps(result)
-                provider = jules(activities=records)
-                self.assertFalse(provider.complete)
-                self.assertEqual("UNCERTAIN", provider.verdict)
-                self.assertIn("REVIEWED_PR_MALFORMED", provider.errors)
-
-    def test_jules_pr_binding_preserves_repo_and_head_validation(self):
-        cases = (
-            ({"repo": "owner/another-repo"}, "REPOSITORY_MISMATCH"),
-            ({"current_head_sha": "b" * 40}, "EXPECTED_HEAD_MISMATCH"),
-            ({"activities": activities(reviewed_head_sha="b" * 40)}, "REVIEWED_HEAD_MISMATCH"),
-            ({"current_head_sha": "not-a-git-sha"}, "CURRENT_HEAD_MALFORMED"),
-            ({"activities": activities(reviewed_head_sha="not-a-git-sha")}, "REVIEWED_HEAD_MISMATCH"),
-        )
-        for overrides, error in cases:
-            with self.subTest(error=error):
-                provider = jules(**overrides)
-                self.assertFalse(provider.complete)
-                self.assertEqual("UNCERTAIN", provider.verdict)
-                self.assertIn(error, provider.errors)
-
-    def test_jules_canonical_provider_identity_cannot_cross_pr(self):
-        provider = jules()
+    def test_canonical_provider_identity_cannot_cross_pr(self):
+        provider = provider_review()
         snapshot = build_canonical_review_evidence(
             repo=REPO, pr_number=255, head_sha=HEAD,
             reviews=[], issue_comments=[], review_threads_graphql=[],
@@ -335,7 +224,7 @@ class ReviewEvidenceTests(unittest.TestCase):
         self.assertEqual("UNCERTAIN", other.verdict)
         self.assertIn("PROVIDER_REVIEW_IDENTITY_MISMATCH", other.errors)
 
-    def test_owner_relayed_jules_prose_is_not_provider_evidence(self):
+    def test_owner_relayed_review_prose_is_not_provider_evidence(self):
         canonical = build_canonical_review_evidence(
             repo=REPO,
             pr_number=255,
@@ -352,41 +241,8 @@ class ReviewEvidenceTests(unittest.TestCase):
         )
         self.assertEqual("ABSENT", canonical.verdict)
 
-    def test_jules_stale_incomplete_self_or_malformed_evidence_fails_closed(self):
-        cases = (
-            jules(activities=activities(reviewed_head_sha="b" * 40)),
-            jules(activities_complete=False),
-            jules(implementation_operation_id="jules-review-255"),
-            jules(session={"name": "sessions/session-255", "state": "ACTIVE"}),
-            jules(activities=[]),
-            jules(activities=activities(findings=["P1"])),
-            jules(activities=activities(verdict="BLOCKING", findings=[])),
-            jules(activities=activities(verdict="UNKNOWN")),
-            jules(activities=activities(findings="not-a-list")),
-        )
-        for provider in cases:
-            with self.subTest(errors=provider.errors):
-                self.assertFalse(provider.complete)
-                self.assertEqual("UNCERTAIN", provider.verdict)
-
-    def test_jules_completeness_flags_must_be_boolean_true(self):
-        cases = (
-            ({"activities_complete": "false"}, "ACTIVITIES_INCOMPLETE"),
-            ({"activities_complete": 1}, "ACTIVITIES_INCOMPLETE"),
-            ({"fresh_session": "unknown"}, "REVIEW_SESSION_NOT_FRESH"),
-            ({"fresh_session": 1}, "REVIEW_SESSION_NOT_FRESH"),
-        )
-        for overrides, expected_error in cases:
-            with self.subTest(overrides=overrides):
-                provider = jules(**overrides)
-                self.assertFalse(provider.complete)
-                self.assertEqual("UNCERTAIN", provider.verdict)
-                self.assertIn(expected_error, provider.errors)
-
-    def test_current_head_blocking_jules_finding_overrides_clean_codex(self):
-        blocking = jules(
-            activities=activities(verdict="BLOCKING", findings=["P1: regression"])
-        )
+    def test_current_head_blocking_provider_finding_overrides_clean_codex(self):
+        blocking = provider_review("BLOCKING")
         canonical = build_canonical_review_evidence(
             repo=REPO,
             pr_number=255,
@@ -403,24 +259,6 @@ class ReviewEvidenceTests(unittest.TestCase):
             provider_review_evidence=(blocking,),
         )
         self.assertEqual("BLOCKING", canonical.verdict)
-
-    def test_jules_result_must_be_one_agent_originated_activity(self):
-        owner_spoof = activities()
-        owner_spoof[0]["originator"] = "user"
-        duplicate = activities()
-        duplicate.insert(1, dict(duplicate[0], id="result-2", name="sessions/session-255/activities/result-2"))
-        malformed = activities()
-        malformed[0]["agentMessaged"] = {
-            "agentMessage": '{"schema":"agent-controller/jules-review/v1"'
-        }
-        for provider in (
-            jules(activities=owner_spoof),
-            jules(activities=duplicate),
-            jules(activities=malformed),
-        ):
-            with self.subTest(errors=provider.errors):
-                self.assertFalse(provider.complete)
-                self.assertEqual("UNCERTAIN", provider.verdict)
 
     def test_missing_surface_and_head_drift_preserve_reason(self):
         incomplete = list(surfaces())

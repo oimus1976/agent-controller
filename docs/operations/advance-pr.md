@@ -96,7 +96,7 @@ HEADが同じでも指摘は編集される。P1指摘を確認した後、P3へ
 
 ## Codexタスクと適用待ち
 
-Cloud Codexタスクの完了／Update branch可否を取得するAPIは既存コードにない。GitHub側のタスク自動pollingも行わない。`observe-codex` はローカルrollout観測でありCloudタスクの代用にならない。同一source-headへの要求済みmarkerがあれば再要求を止める。
+Cloud Codexタスクの完了／Update branch可否を取得するAPIは既存コードにない。GitHub側のタスク自動pollingも行わない。同一source-headへの要求済みmarkerがあれば再要求を止める。
 
 UIで直接確認できた状態は、任意のローカルJSONを `--codex-task-observation task.local.json` に渡せる：
 

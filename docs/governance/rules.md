@@ -54,7 +54,7 @@ Implementation and review must remain independent.
 
 ## 4. Canonical review evidence
 
-- A review state (clean, finding, pending, absent) may be claimed only from the complete evidence of the canonical inspector path, `inspect-pr`. GitHub evidence covers formal reviews, top-level PR comments, inline threads, and reactions. Provider review evidence, including Jules, must come from a Controller-bound review operation and preserve completeness, exact-head binding, provenance, and independence separately from the verdict.
+- A review state (clean, finding, pending, absent) may be claimed only from the complete evidence of the canonical inspector path, `inspect-pr`. GitHub evidence covers formal reviews, top-level PR comments, inline threads, and reactions. Evidence from any other provider must come from a Controller-bound review operation and preserve completeness, exact-head binding, provenance, and independence separately from the verdict. No such connection exists now, so only Codex reviews on GitHub can make the state clean.
 - A read of one raw GitHub surface is advisory. Absence on one surface is not absence of a review.
 - Owner-relayed provider prose is advisory and does not become authoritative merely because it is posted to GitHub. A missing, unreadable, malformed, truncated, or head-drifted required surface fails closed as uncertain.
 - Owner: [#194](https://github.com/oimus1976/agent-controller/issues/194).
@@ -95,7 +95,6 @@ Implementation and review must remain independent.
 
 - Any live or owner-machine effect needs a separate explicit human authorization for the exact plan. Examples include runner registration, workflow dispatch, archive apply, account or ACL changes, and target execution.
 - Consumed, failed, or uncertain authority is never reused or retried automatically. Merging a code fix does not authorize a live retry.
-- Operator-facing commands must pass the deterministic operator-step gate before they are presented as executable.
 - **Exception: standing permission for local CI.** The owner may permit local CI in advance. The permission names one private repository, one pinned workflow version, one job at a time, a daily limit of at most 10 jobs, and an expiry of at most 90 days.
   - Inside that scope, [`private_ci_autorun.py`](../../scripts/private_ci_autorun.py) may register a one-job runner, dispatch the workflow, run the job, and clean up its own runner, processes, and job folder without a per-job approval.
   - It stops when the permission has expired, the request is outside the scope, or the state is unknown. It never retries a job.
