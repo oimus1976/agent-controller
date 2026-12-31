@@ -49,12 +49,12 @@ Not shown yet:
 
 - a remediation round, because neither review had findings;
 - resuming the implementer when CI or a GitHub review finishes;
-- one review per head. The second trial used three: inside T3 Code, on request in GitHub, and automatically when the PR became Ready. Only reviews on GitHub count for the verdict;
+- one review per head. The second trial used three: inside T3 Code, on request in GitHub, and automatically when the PR became Ready. The review inside T3 Code left no evidence that `inspect-pr` could read;
 - turning a short request into the full instruction. Both were written by hand.
 
 Known limits:
 
-- The verdict reads review evidence from Codex on GitHub, so for now another worker, such as Claude, implements and Codex reviews.
+- In the workflow tried so far, another worker, such as Claude, implements and Codex reviews on GitHub. The verdict can also take Controller-bound evidence from other providers ([rules §4](governance/rules.md)), but the `inspect-pr` command has no input for it yet.
 - Nothing technical stops a worker from merging early. That depends on workers following the rules.
 - T3 Code is beta software.
 
