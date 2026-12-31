@@ -24,8 +24,6 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-      - name: Install dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Run deterministic suite
         run: python -m unittest discover -s tests -v
 
@@ -41,59 +39,13 @@ jobs:
         uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-      - name: Install dependencies
-        run: python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Run bounded PR follow and detached-process fixtures
         run: python -m unittest tests.test_advance_pr_follow -v
       - name: Run advisory resume and one-shot authority regressions (#307)
         run: python -m unittest tests.test_workflow_resume tests.test_approval_consumption tests.test_execution_handoff tests.test_operator_step_gate -v
       - name: Run unattended private CI host regressions with a temporary account (#362)
         run: python -m unittest tests.test_private_ci_autorun tests.test_private_ci_autorun_windows -v
+      - name: Run stored target credential regressions with temporary accounts (#265, #270, #362)
+        run: python -m unittest tests.test_private_ci_target_credential_windows -v
       - name: Run real Windows junction containment regression
         run: python -m unittest discover -s tests -p "test_antigravity_windows_junction.py" -v
-      - name: Run real Windows PowerShell 5.1 AST producer regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_ast_producer_windows.py" -v
-      - name: Run non-live Issue 310 exact handoff fixtures (no target logon)
-        run: python -m unittest discover -s tests -p "test_issue310*" -v
-      - name: Run read-only Phase 0 target policy fixtures (#303)
-        run: python -m unittest discover -s tests -p "test_private_ci_phase0_policy_windows.py" -v
-      - name: Run non-live target-context probe fixtures (#305)
-        run: python -m unittest discover -s tests -p "test_issue305_target_context_windows.py" -v
-      - name: Run non-live one-shot Phase 0 target-hold fixtures (#316, no target logon)
-        run: python -m unittest tests.test_private_ci_phase0_deferred tests.test_private_ci_phase0_target_hold tests.test_issue316_target_profile_hold_windows -v
-      - name: Run real Windows PowerShell 5.1 Phase 4 target-probe regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_phase4_target_probe_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 Phase 4 candidate regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_phase4_candidate_windows.py" -v
-      - name: Run real Windows Phase 4 ACL and credential-gate regressions (#265)
-        run: python -m unittest discover -s tests -p "test_private_ci_phase4_acl_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 target-launch AST shape regressions (#270)
-        if: ${{ !cancelled() }}
-        run: python -m unittest discover -s tests -p "test_private_ci_process_start_shapes_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 Phase 5 candidate regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_phase5_candidate_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 Phase 6 candidate regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_phase6_candidate_windows.py" -v
-      - name: Run real Windows Phase 6 ACL lock and read-back regressions (#327)
-        run: python -m unittest discover -s tests -p "test_private_ci_phase6_acl_windows.py" -v
-      - name: Run real Windows generation retirement regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_generation_retirement_windows.py" -v
-      - name: Run real Windows authority-marker ACL publication regressions
-        run: python -m unittest tests/test_private_ci_phase7_classifier.py -v
-      - name: Run real Windows PowerShell 5.1 Phase 5 authority regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_phase5_authority_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 Phase 4 authority regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_phase4_authority_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 approval issuer regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_approval_issuer_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 consumption helper regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_consumption_helper_windows.py" -v
-      - name: Run burned evidence archive UAC bridge parser regression
-        run: python -m unittest discover -s tests -p "test_private_ci_burned_evidence_archive_windows.py" -v
-      - name: Run real Windows native-output decoding regressions
-        run: python -m unittest discover -s tests -p "test_private_ci_native_output_windows.py" -v
-      - name: Run real Windows cmd.exe config.cmd launch regression (#320)
-        run: python -m unittest discover -s tests -p "test_private_ci_live_registration_cmd_windows.py" -v
-      - name: Run real Windows PowerShell 5.1 target-probe execution and native-stderr guard regressions (#273)
-        if: ${{ !cancelled() }}
-        run: python -m unittest discover -s tests -p "test_private_ci_phase4_target_probe_exec_windows.py" -v

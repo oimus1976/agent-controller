@@ -1,16 +1,14 @@
 #requires -Version 5.1
 # Check of the stored target credential (#265, #270, #362).
 #
-# Reads the DPAPI store written by Set-PrivateCiTargetCredential.ps1. Phase 4
-# and Phase 5 run it before they consume their approval; it can also be run by
-# hand in a normal (non-elevated) Windows PowerShell 5.1. It proves that the
-# target account password is valid by launching whoami.exe as the target through the same launch path the Phase 4
-# candidate uses: ProcessStartInfo + [System.Diagnostics.Process]::Start, which
-# keeps the creation handle. (Start-Process -Credential cannot be waited on
-# from a non-elevated shell and reports a valid password as invalid, #270.)
-# It consumes no authority, writes no files, changes no ACLs, and is never
-# Phase 4 evidence: Phase 4 re-validates the credential itself before any
-# mutation.
+# Reads the DPAPI store written by Set-PrivateCiTargetCredential.ps1, which
+# runs it as its last step; it can also be run by hand in a normal
+# (non-elevated) Windows PowerShell 5.1. It proves that the target account
+# password is valid by launching whoami.exe as the target through
+# ProcessStartInfo + [System.Diagnostics.Process]::Start, which keeps the
+# creation handle. (Start-Process -Credential cannot be waited on from a
+# non-elevated shell and reports a valid password as invalid, #270.)
+# It writes no files and changes no ACLs.
 #
 # Output: TARGET_CREDENTIAL_VALID (exit 0), TARGET_CREDENTIAL_INVALID (exit 1)
 # with reason=win32_<code> and message=<text>,
