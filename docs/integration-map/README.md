@@ -14,6 +14,14 @@
 
 ## 変更履歴
 
+### 第3版（2027-01-01）
+
+今の環境と違っていた3点を図に反映した（Issue [#376](https://github.com/oimus1976/agent-controller/issues/376)）。
+
+- 実行の環境: 「Mac 環境」を「Windows」に改め、T3 Codeを「部分」にした。T3 CodeからClaudeを動かし、Draft PRまで進める経路を加えた。local-runnerは当面作らないため、構想として薄い表示のまま残した。
+- GitHubの資格情報: 「持たない」という決まりを、非同期ワーカー（Tasks・dots・Duet）だけのものにした。開発作業では、ClaudeとCodexが自分の資格情報でPRを作る。その経路と、置き場の「開発リポジトリ」を加えた。
+- 合否の判定: Agent Controllerの枠を加え、GitHubから読み取って合否を判定し、担当のAIが利用者へ報告する経路を入れた。Museの「検証・受理」で使うところは、まだできていない。
+
 ### 第2版（2027-01-01）
 
 元の絵（2026-12-30）と見比べ、書き写しの誤りと抜けた経路を直した。
@@ -28,10 +36,12 @@
 
 元の絵に進み具合を重ねた最初の版。
 
-## 実際の環境との違い
+## 元の絵から変えたところ
 
-元の絵の構想をそのまま残しているため、次の点は現状と合っていない。
+元の絵（2026-12-30）の構想と違うのは次の点。Driveの写しで元の絵と重ねると、ここは一致しない。
 
-- 「Mac 環境」とあるが、T3 CodeはWindowsで使い始めている。図では、Museからの操作とコアへの接続がまだないため、薄い表示のままにしている。
-- ワーカーはGitHubの資格情報を持たない構想だが、T3 Codeで動くAIは自分でpushしてPRを作る。
-- PRの合否はAgent Controllerが判定する。図にAgent Controllerの枠はない。
+- 左の枠はMacではなくWindows。実行役はT3 Codeで、local-runnerは当面作らない。
+- 開発PRは台帳を通さず、ClaudeとCodexがGitHubへ直接出す。台帳ができた後も、合否はAgent Controllerが判定する。
+- dots-mcpは別に作らず、ai-bbsにまとめた。
+
+T3 Codeの「できている」は、依頼からレビュー済みのDraft PRまで通した実績（[#367](https://github.com/oimus1976/agent-controller/issues/367)）による。Museからの操作とコアへの接続は、まだない。
