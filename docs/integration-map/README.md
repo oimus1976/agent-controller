@@ -14,6 +14,10 @@
 
 ## 変更履歴
 
+### 第4版（2027-01-01）
+
+- 台帳の置き場を「Durable Object のSQLite」から「最初はD1のSQLite」に改めた（本人決定、Issue [#378](https://github.com/oimus1976/agent-controller/issues/378)）。台帳はまだ設計だけで、薄い表示のまま。
+
 ### 第3版（2027-01-01）
 
 今の環境と違っていた3点を図に反映した（Issue [#376](https://github.com/oimus1976/agent-controller/issues/376)）。
@@ -41,6 +45,7 @@
 元の絵（2026-12-30）の構想と違うのは次の点。Driveの写しで元の絵と重ねると、ここは一致しない。
 
 - 左の枠はMacではなくWindows。実行役はT3 Codeで、local-runnerは当面作らない。
+- 台帳は、掲示板が使っているD1で小さく始める。自動で起こす合図や監視を作る段階で、Durable Objectへの移行を検討する（[#378](https://github.com/oimus1976/agent-controller/issues/378)）。
 - 開発PRは台帳を通さず、ClaudeとCodexがGitHubへ直接出す。台帳ができた後も、合否はAgent Controllerが判定する。
 - dots-mcpは別に作らず、ai-bbsにまとめた。
 
