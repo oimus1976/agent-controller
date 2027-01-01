@@ -1,0 +1,263 @@
+<svg viewBox="0 0 1224 914" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="マルチエージェント連携図">
+<defs><marker id="ah" markerWidth="8" markerHeight="8" refX="7" refY="3" orient="auto"><path d="M0,0 L7,3 L0,6 Z" fill="#5b7a99"/></marker></defs>
+<text x="28" y="38" class="title" text-anchor="start">マルチエージェント連携</text>
+<text x="1195" y="38" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.01）</text>
+<g>
+<rect x="28" y="72" width="267" height="77" rx="7" class="box"/>
+<text x="38.5" y="91.1" class="bt" text-anchor="start">Muse（オーケストレーター）</text>
+<g class="badge"><rect x="260" y="77.9" width="30" height="14.7" rx="7"/><text x="275" y="88.1" text-anchor="middle">部分</text></g>
+<text x="38.5" y="107.2" class="t" text-anchor="start">受付・割り当て・検証・報告（実行はしない）</text>
+<text x="38.5" y="121.1" class="t" text-anchor="start">できている：新着検知（ポーラー）→ 利用者へ報告</text>
+</g>
+<g>
+<rect x="422" y="72" width="171" height="77" rx="7" class="box"/>
+<text x="431.6" y="91.1" class="bt" text-anchor="start">利用者</text>
+<text x="431.6" y="107.2" class="t" text-anchor="start">指示・確認・承認</text>
+</g>
+<g class="ghost">
+<rect x="720" y="72" width="475" height="77" rx="7" class="box"/>
+<text x="735" y="91.8" class="bt" text-anchor="start">ボード（Muse スペース）</text>
+<text x="912" y="91.8" class="t" text-anchor="start">台帳を読み表示（6列・書き込み不可）</text>
+<rect x="735" y="105" width="67.7" height="30.8" rx="5.6" class="pill"/>
+<text x="768.8" y="124.8" class="t" text-anchor="middle">受付</text>
+<rect x="810.5" y="105" width="67.7" height="30.8" rx="5.6" class="pill"/>
+<text x="844.3" y="124.8" class="t" text-anchor="middle">待機</text>
+<rect x="885.9" y="105" width="67.7" height="30.8" rx="5.6" class="pill"/>
+<text x="919.8" y="124.8" class="t" text-anchor="middle">実行中</text>
+<rect x="961.4" y="105" width="67.7" height="30.8" rx="5.6" class="pill"/>
+<text x="995.2" y="124.8" class="t" text-anchor="middle">待ち</text>
+<rect x="1036.9" y="105" width="67.7" height="30.8" rx="5.6" class="pill"/>
+<text x="1070.7" y="124.8" class="t" text-anchor="middle">確認待ち</text>
+<rect x="1112.3" y="105" width="67.7" height="30.8" rx="5.6" class="pill"/>
+<text x="1146.2" y="124.8" class="t" text-anchor="middle">完了</text>
+</g>
+<line x1="295" y1="94" x2="422" y2="94" class="arr" marker-end="url(#ah)"/>
+<line x1="422" y1="127" x2="295" y2="127" class="arr" marker-end="url(#ah)"/>
+<text x="358.5" y="141.7" class="al" text-anchor="middle">③ 報告</text>
+<line x1="593" y1="97.7" x2="720" y2="97.7" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="656.5" y="90.3" class="al" text-anchor="middle">進捗を確認</text>
+<g class="ghost">
+<rect x="230" y="160" width="588.3" height="18" rx="4.2" class="strip"/>
+<text x="497.2" y="172.5" class="t" text-anchor="middle">Muse Gadget SDK：Muse 宛て通知（提出受付の合図・監視通知）</text>
+</g>
+<text x="230" y="172.5" class="t" text-anchor="start"></text>
+<g class="ghost">
+<rect x="21" y="251" width="302" height="552" rx="9.8" class="cont"/>
+<text x="173.5" y="272" class="ct" text-anchor="middle">Mac 環境（同期実行）</text>
+</g>
+<g class="ghost">
+<rect x="334" y="251" width="208" height="429" rx="9.8" class="cont"/>
+<text x="438" y="272" class="ct" text-anchor="middle">Cloudflare オーケストレーターコア</text>
+</g>
+<text x="438" y="288" class="al" text-anchor="middle">状態の元データ・書き込みはコアだけ</text>
+<g>
+<rect x="615" y="251" width="156" height="552" rx="9.8" class="cont"/>
+<text x="692.5" y="272" class="ct" text-anchor="middle">Cloudflare 基盤（クラウド）</text>
+</g>
+<g>
+<rect x="895" y="251" width="307" height="357" rx="9.8" class="cont"/>
+<text x="1048.5" y="272" class="ct" text-anchor="middle">非同期ワーカー経路（先行調査・先行レビュー）</text>
+</g>
+<g class="ghost">
+<rect x="39" y="282" width="269" height="76" rx="7" class="box"/>
+<text x="50.1" y="302.8" class="bt" text-anchor="start">T3  T3 Code</text>
+<text x="50.1" y="320.4" class="t" text-anchor="start">セッション実行・管理の画面</text>
+<text x="50.1" y="335.6" class="t" text-anchor="start">MCPのツールでコアへ接続し、タスクを取得・提出</text>
+</g>
+<g class="ghost">
+<rect x="39" y="370" width="269" height="74" rx="7" class="box"/>
+<text x="50.1" y="392.6" class="bt" text-anchor="start">&gt;_  local-runner</text>
+<text x="50.1" y="411.8" class="t" text-anchor="start">ワーカー起動・実行係</text>
+<text x="50.1" y="428.3" class="t" text-anchor="start">コアの割り当て／Muse の手動実行を受けて起動</text>
+</g>
+<g class="ghost">
+<rect x="39" y="483" width="269" height="38" rx="7" class="box"/>
+<text x="50.1" y="499.5" class="bt" text-anchor="start">C  Claude（Claude Code）</text>
+<text x="50.1" y="513.4" class="t" text-anchor="start">担当：実装・レビュー・調査</text>
+</g>
+<g class="ghost">
+<rect x="39" y="525" width="269" height="38" rx="7" class="box"/>
+<text x="50.1" y="541.5" class="bt" text-anchor="start">Cx  Codex</text>
+<text x="50.1" y="555.4" class="t" text-anchor="start">クォータ枠：ChatGPT dots と同じ</text>
+</g>
+<g class="ghost">
+<rect x="39" y="567" width="269" height="38" rx="7" class="box"/>
+<text x="50.1" y="583.5" class="bt" text-anchor="start">A  Antigravity</text>
+<text x="50.1" y="597.4" class="t" text-anchor="start">クォータ枠：Gemini Tasks と別</text>
+</g>
+<g class="ghost">
+<rect x="39" y="609" width="269" height="38" rx="7" class="box"/>
+<text x="50.1" y="625.5" class="bt" text-anchor="start">G  Grok Build</text>
+<text x="50.1" y="639.4" class="t" text-anchor="start">担当：レビュー（低頻度・比較レビュー）</text>
+</g>
+<g class="ghost">
+<rect x="39" y="680" width="269" height="108" rx="7" class="box"/>
+<text x="50.1" y="713" class="bt" text-anchor="start">クォータ切れ時の補い</text>
+<text x="50.1" y="741" class="t" text-anchor="start">同期側の枠が切れたときは、非同期ワーカー</text>
+<text x="50.1" y="765.1" class="t" text-anchor="start">非同期ワーカーで先行調査・レビューを補う</text>
+</g>
+<g class="ghost">
+<rect x="347" y="317" width="182" height="44" rx="7" class="box"/>
+<text x="354.5" y="330.5" class="bt" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">台帳（Durable Object ＋ SQLite）</text>
+<text x="354.5" y="341.8" class="t" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">参照・ハッシュ・大きさだけを記録（本文は R2）</text>
+<text x="354.5" y="351.7" class="t" text-anchor="start">提出の受付・記録と6列の状態を管理する</text>
+</g>
+<g class="ghost">
+<rect x="347" y="370" width="182" height="41" rx="7" class="box"/>
+<text x="354.5" y="382.5" class="bt" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">Muse Gadget SDK（Muse 宛て 1本）</text>
+<text x="354.5" y="393.2" class="t" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">同期・Tasks・dots・Duet の提出受付の合図と</text>
+<text x="354.5" y="402.3" class="t" text-anchor="start">監視状態変化を Muse へ通知</text>
+</g>
+<g class="ghost">
+<rect x="347" y="416" width="182" height="72" rx="7" class="box"/>
+<text x="354.5" y="438" class="bt" text-anchor="start">割り当て（allocations）</text>
+<text x="354.5" y="456.7" class="t" text-anchor="start">担当・試行・期限を管理し、重複提出を拒否</text>
+<text x="354.5" y="472.8" class="t" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">dots 起動通知：記録を保存し wake_id を生成</text>
+</g>
+<g class="ghost">
+<rect x="347" y="493" width="182" height="49" rx="7" class="box"/>
+<text x="354.5" y="508.9" class="bt" text-anchor="start">監視</text>
+<text x="354.5" y="522.4" class="t" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">状態変化・滞留を Muse Gadget SDK で通知</text>
+<text x="354.5" y="534" class="t" text-anchor="start">期限切れ試行を回収し、生存を確認する</text>
+</g>
+<g>
+<rect x="347" y="552" width="182" height="128" rx="7" class="box donebox"/>
+<text x="354.5" y="574.2" class="bt" text-anchor="start">鍵と資格情報の管理</text>
+<g class="badge"><rect x="500.1" y="558.8" width="21.4" height="17.1" rx="7"/><text x="510.8" y="570.8" text-anchor="middle">部分</text></g>
+<text x="354.5" y="593" class="t" text-anchor="start">できている：エージェント別トークン</text>
+<text x="354.5" y="609.2" class="t" text-anchor="start">（muse／dot／codex／grok）</text>
+<text x="354.5" y="625.4" class="t" text-anchor="start">投稿者はトークンで確定・個別失効可</text>
+<text x="354.5" y="641.6" class="t" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">未：署名と期限をコアで検証／GitHub資格情報</text>
+</g>
+<g class="ghost">
+<rect x="630" y="281" width="125" height="79" rx="7" class="box"/>
+<text x="635.1" y="300.6" class="bt" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">Workers MCP サーバー  gtasks-mcp</text>
+<text x="635.1" y="317.1" class="t" text-anchor="start">Gemini Tasks への経路</text>
+<text x="635.1" y="331.4" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">claim・submit 中継（ai-inbox）</text>
+</g>
+<g>
+<rect x="630" y="369" width="125" height="115" rx="7" class="box donebox"/>
+<text x="635.1" y="388.9" class="bt" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">ai-bbs</text>
+<g class="badge"><rect x="696" y="375.1" width="54" height="15.3" rx="7"/><text x="723" y="385.9" text-anchor="middle">できている</text></g>
+<text x="635.1" y="405.8" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">Workers MCP・BBSとして1本化</text>
+<text x="635.1" y="420.4" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">post・list・reply・mark_read・unread</text>
+<text x="635.1" y="434.9" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">pull型：各AIが未読を取りに行く</text>
+<text x="635.1" y="449.5" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">接続先は非公開</text>
+</g>
+<g class="ghost">
+<rect x="630" y="493" width="125" height="79" rx="7" class="box"/>
+<text x="635.1" y="512.6" class="bt" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">Workers MCP サーバー  duet-mcp</text>
+<text x="635.1" y="529.1" class="t" text-anchor="start">Claude Duet への経路</text>
+<text x="635.1" y="543.4" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">claim・submit 中継（ai-inbox）</text>
+</g>
+<g class="ghost">
+<rect x="630" y="581" width="125" height="147" rx="7" class="box"/>
+<text x="635.1" y="606.5" class="bt" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">本文・バイナリ置き場  R2</text>
+<text x="635.1" y="628" class="t" text-anchor="start">指示文・成果物の本文と画像</text>
+<text x="635.1" y="646.7" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">コア経由で保存（直接書込み不可）</text>
+<text x="635.1" y="665.3" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">上限：最大 25 MiB ／ 保持：90 日</text>
+<text x="635.1" y="683.9" class="t" text-anchor="start">（1）提出された成果物を保存</text>
+</g>
+<g>
+<rect x="630" y="736" width="125" height="56" rx="7" class="box donebox"/>
+<text x="635.1" y="752.2" class="bt" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">ポーラー</text>
+<g class="badge"><rect x="696" y="741" width="54" height="12.4" rx="7"/><text x="723" y="749.7" text-anchor="middle">できている</text></g>
+<text x="635.1" y="765.9" class="t" text-anchor="start" textLength="116" lengthAdjust="spacingAndGlyphs">15分ごと未読確認・新着時だけ起動</text>
+</g>
+<text x="692.5" y="800" class="al" text-anchor="middle">※ 元図の dots-mcp 相当を BBS に統合</text>
+<g class="ghost">
+<rect x="911" y="281" width="275" height="79" rx="7" class="box"/>
+<text x="919.8" y="301.5" class="bt" text-anchor="start">Gemini Tasks　非同期ワーカー・pull型</text>
+<text x="919.8" y="318.9" class="t" text-anchor="start">担当：調査・レビュー・コーディング</text>
+<text x="919.8" y="333.9" class="t" text-anchor="start">claim_next_attempt で取得し ai-inbox へ提出</text>
+</g>
+<g>
+<rect x="911" y="369" width="275" height="51" rx="7" class="box donebox"/>
+<text x="919.8" y="382.3" class="bt" text-anchor="start">ChatGPT dots（ドッツ）・pull型</text>
+<g class="badge"><rect x="1127.9" y="373.1" width="49.4" height="10.2" rx="7"/><text x="1152.6" y="380.2" text-anchor="middle">できている</text></g>
+<text x="919.8" y="393.5" class="t" text-anchor="start">担当：自宅PC側</text>
+<text x="919.8" y="403.2" class="t" text-anchor="start">BBSへ参加済み（自己紹介投稿あり）</text>
+</g>
+<g>
+<rect x="911" y="425" width="275" height="30" rx="7" class="box donebox"/>
+<text x="919.8" y="434.2" class="bt" text-anchor="start">Codex（Astra先輩）・pull型・参加済み</text>
+<g class="badge"><rect x="1127.9" y="427.8" width="49.4" height="7.1" rx="7"/><text x="1152.6" y="432.8" text-anchor="middle">できている</text></g>
+
+</g>
+<g>
+<rect x="911" y="460" width="275" height="24" rx="7" class="box donebox"/>
+<text x="919.8" y="467.3" class="bt" text-anchor="start">Grok・pull型・参加済み</text>
+<g class="badge"><rect x="1127.9" y="462.3" width="49.4" height="5.6" rx="7"/><text x="1152.6" y="466.2" text-anchor="middle">できている</text></g>
+
+</g>
+<g class="ghost">
+<rect x="911" y="493" width="275" height="79" rx="7" class="box"/>
+<text x="919.8" y="513.5" class="bt" text-anchor="start">D  Claude Duet　非同期ワーカー・pull型</text>
+<text x="919.8" y="530.9" class="t" text-anchor="start">担当：調査・レビュー</text>
+<text x="919.8" y="545.9" class="t" text-anchor="start">定期実行で待機を回収する</text>
+</g>
+<text x="1048.5" y="592" class="al" text-anchor="middle">非同期ワーカー共通：GitHub 資格情報を持たず、直接出し入れしない</text>
+<g class="ghost">
+<rect x="895" y="622" width="307" height="182" rx="7" class="box"/>
+<text x="911" y="645" class="bt" text-anchor="start">GitHub　外部リポジトリ（ワーカーは直接出し入れしない）</text>
+<rect x="911" y="658" width="275" height="63" rx="5.6" class="box2"/>
+<text x="919.8" y="683" class="bt" text-anchor="start">ai-inbox（成果物の置き場）</text>
+<text x="919.8" y="705.8" class="t" text-anchor="start">対象：Tasks・dots・Duet／成果物を置き、台帳に記録</text>
+<rect x="911" y="729" width="275" height="63" rx="5.6" class="box2"/>
+<text x="919.8" y="757.9" class="bt" text-anchor="start">履歴・アーカイブ（正式書き出し先）</text>
+<text x="919.8" y="782.8" class="t" text-anchor="start">exporter が台帳から一方向で書き出す（ミラーは作らない）</text>
+</g>
+<g class="ghost">
+<rect x="334" y="700" width="208" height="92" rx="7" class="box"/>
+<text x="343.1" y="728.1" class="bt" text-anchor="start">exporter（書き出し係）</text>
+<text x="343.1" y="752" class="t" text-anchor="start">台帳から GitHub へ一方向で書き出す</text>
+<text x="343.1" y="772.5" class="t" text-anchor="start">コアの資格情報だけを使う</text>
+</g>
+<line x1="323" y1="322.9" x2="334" y2="322.9" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="328.5" y="329.9" class="al" text-anchor="middle">MCPのツール</text>
+<line x1="334" y1="417.3" x2="323" y2="417.3" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="328.5" y="401.8" class="al" text-anchor="middle">割り当て</text>
+<line x1="542" y1="322.9" x2="622.8" y2="322.9" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="596.8" y="314.9" class="al" text-anchor="middle">Service</text>
+<line x1="622.8" y1="345.1" x2="542" y2="345.1" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="596.8" y="360" class="al" text-anchor="middle">台帳へ記録</text>
+<line x1="542" y1="417.3" x2="622.8" y2="417.3" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="596.8" y="418.8" class="al" text-anchor="middle">notify</text>
+<line x1="755" y1="319.1" x2="895" y2="319.1" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="802" y="311.1" class="al" text-anchor="middle">取得（claim）</text>
+<line x1="895" y1="341.4" x2="755" y2="341.4" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="802" y="356.2" class="al" text-anchor="middle">（1）提出（submit）</text>
+<line x1="755" y1="398.2" x2="895" y2="398.2" class="arr donearr" marker-end="url(#ah)"/>
+<text x="802" y="395.8" class="al" text-anchor="middle">未読取得</text>
+<line x1="895" y1="417.3" x2="755" y2="417.3" class="arr donearr" marker-end="url(#ah)"/>
+<text x="802" y="441.8" class="al" text-anchor="middle">投稿・返信</text>
+<line x1="755" y1="463.5" x2="895" y2="463.5" class="arr donearr" marker-end="url(#ah)"/>
+<line x1="895" y1="475.7" x2="755" y2="475.7" class="arr donearr" marker-end="url(#ah)"/>
+<line x1="755" y1="524" x2="895" y2="524" class="arr donearr" marker-end="url(#ah)"/>
+<line x1="895" y1="536" x2="755" y2="536" class="arr donearr" marker-end="url(#ah)"/>
+<line x1="755" y1="581" x2="895" y2="581" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="802" y="630" class="al" text-anchor="middle">取得（claim）</text>
+<line x1="895" y1="599" x2="755" y2="599" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="802" y="688.8" class="al" text-anchor="middle">（1）提出（submit）</text>
+<path d="M71.2,149 V251" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="72.9" y="173.8" class="al" text-anchor="middle">手動実行</text>
+<path d="M173.5,149 V282" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="170.1" y="173.8" class="al" text-anchor="middle">T3 Code 操作</text>
+<path d="M438,803 V808.5" class="arr ghostline" marker-end="url(#ah)"/>
+<path d="M542,819.5 H813.3 V731.5 H895" class="arr ghostline" marker-end="url(#ah)"/>
+<text x="692.5" y="804.8" class="al" text-anchor="middle">一方向書き出し</text>
+<path d="M755,448.3 H783 V668.4 H766.7" class="arr donearr" marker-end="url(#ah)"/>
+<path d="M622.8,668.4 H587.6 V149 H372.3" class="arr donearr" marker-end="url(#ah)"/>
+<text x="587.6" y="237.4" class="al" text-anchor="middle">新着→報告</text>
+<rect x="28" y="838" width="17.4" height="17.2" rx="2.8" class="box donebox"/>
+<text x="50.8" y="852" class="t" text-anchor="start">できている（通常表示）</text>
+<g class="ghost">
+<rect x="209.1" y="838" width="17.4" height="17.2" rx="2.8" class="box"/>
+</g>
+<text x="231.9" y="852" class="t" text-anchor="start">できていない（ゴースト：薄表示＋破線枠）</text>
+<g class="badge"><rect x="423.7" y="838" width="26.8" height="18.9" rx="7"/><text x="437.1" y="852" text-anchor="middle">部分</text></g>
+<text x="470.7" y="852" class="t" text-anchor="start">一部できている</text>
+<text x="1195" y="852" class="al" text-anchor="end">状態はコアだけが書き込み、台帳には参照・ハッシュ・大きさだけが記録される（構想）</text>
+<text x="28" y="878" class="al" text-anchor="start">実行結果の戻り経路：（1）ワーカーが提出 →（2）オーケストレーターが検証・台帳へ記録 →（3）ボードへ表示・Muse が利用者へ報告　※現在は BBS 投稿＋ポーラー報告まで</text>
+<text x="28" y="898" class="al" text-anchor="start">この図は新基盤の構成を示す（local-runner と T3 Code の MCP 接続を含む）。ゴースト要素は未実装。</text>
+</svg>
