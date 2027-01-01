@@ -2,7 +2,7 @@
 
 > **This file is an index, not an authority.** Do not infer PR, head, CI, review, or authorization state from it. Before acting, re-read those facts from GitHub and CI. For each workstream, the authority is its Issue: read the latest checkpoint comment there.
 
-- **as_of:** 2026-12-31, reconciled against `main` at `462ad55`. This is an advisory freshness hint only.
+- **as_of:** 2027-01-01, reconciled against `main` at `e2b5f0b`. This is an advisory freshness hint only.
 - **Entry point for workers:** [`AGENTS.md`](AGENTS.md). **Rules:** [`docs/governance/rules.md`](docs/governance/rules.md).
 - **Roadmap and priority authority:** [#336](https://github.com/oimus1976/agent-controller/issues/336) (adopted 2026-11-25) owns stage ordering and priority; individual workstream Issues/GitHub/CI own per-workstream specs, status, and operational authorization, and existing ADRs ([#12](https://github.com/oimus1976/agent-controller/issues/12), [#90](https://github.com/oimus1976/agent-controller/issues/90), [#179](https://github.com/oimus1976/agent-controller/issues/179), [#199](https://github.com/oimus1976/agent-controller/issues/199)) remain unchanged. The division of roles decided on 2026-12-31 is in [#367](https://github.com/oimus1976/agent-controller/issues/367).
 
@@ -16,7 +16,8 @@ Product compass: [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md).
 
 ## Main line
 
-- **[#367](https://github.com/oimus1976/agent-controller/issues/367)** — narrow Agent Controller to rules and the PR verdict, and let T3 Code run the work. The Issue lists the steps.
+- No development line is active. The division of roles in [#367](https://github.com/oimus1976/agent-controller/issues/367) is on `main`: T3 Code runs the work, and this repository keeps the rules and the PR verdict.
+- Roadmap [#336](https://github.com/oimus1976/agent-controller/issues/336) orders what comes next. Confirm the item with the owner before starting it.
 
 ## Active workstreams
 
@@ -24,7 +25,6 @@ This table lists pointers only. Status comes from each authority Issue's latest 
 
 | Workstream | Authority Issue | Related Issues / PRs | Checkpoints |
 |---|---|---|---|
-| Division of roles with T3 Code (main line) | [#367](https://github.com/oimus1976/agent-controller/issues/367) | roadmap [#336](https://github.com/oimus1976/agent-controller/issues/336); first trials: life-dashboard #209, [#182](https://github.com/oimus1976/agent-controller/issues/182) | comments on #367 |
 | Private Windows CI autorun (running; change only when it breaks) | [#362](https://github.com/oimus1976/agent-controller/issues/362) | parent [#207](https://github.com/oimus1976/agent-controller/issues/207); [credential runbook](docs/operations/private-ci-target-credential.md), [autorun runbook](docs/operations/private-ci-autorun.md); unattended jobs only inside an owner-created standing permission ([rules §8](docs/governance/rules.md)) | comments on #362 |
 | AI usage collection and Life Dashboard publication (on hold until the owner decides) | [#333](https://github.com/oimus1976/agent-controller/issues/333) | [#359](https://github.com/oimus1976/agent-controller/issues/359), [life-dashboard #235](https://github.com/oimus1976/life-dashboard/issues/235) | comments on #333 |
 
@@ -42,10 +42,9 @@ This table lists pointers only. Status comes from each authority Issue's latest 
 
 These Issues are open but not being worked on. Priority ordering follows roadmap [#336](https://github.com/oimus1976/agent-controller/issues/336) and owner decisions. The earlier queue in a [#55 comment](https://github.com/oimus1976/agent-controller/issues/55) dated 2026-09-04 is preserved as a historical record and is superseded where it conflicts with [#336](https://github.com/oimus1976/agent-controller/issues/336). Before selecting an item, confirm it with the owner.
 
-- Decide during [#367](https://github.com/oimus1976/agent-controller/issues/367) whether T3 Code already covers them: [#200](https://github.com/oimus1976/agent-controller/issues/200), [#173](https://github.com/oimus1976/agent-controller/issues/173), [#178](https://github.com/oimus1976/agent-controller/issues/178), [#55](https://github.com/oimus1976/agent-controller/issues/55), [#174](https://github.com/oimus1976/agent-controller/issues/174), [#176](https://github.com/oimus1976/agent-controller/issues/176), [#177](https://github.com/oimus1976/agent-controller/issues/177), [#183](https://github.com/oimus1976/agent-controller/issues/183), [#281](https://github.com/oimus1976/agent-controller/issues/281), [#296](https://github.com/oimus1976/agent-controller/issues/296).
-- Jules, to close now that its connection is removed: [#159](https://github.com/oimus1976/agent-controller/issues/159), [#170](https://github.com/oimus1976/agent-controller/issues/170).
-- Private-CI pilot follow-ups, to close now that the pilot code is removed: [#229](https://github.com/oimus1976/agent-controller/issues/229), [#243](https://github.com/oimus1976/agent-controller/issues/243), [#259](https://github.com/oimus1976/agent-controller/issues/259), [#261](https://github.com/oimus1976/agent-controller/issues/261), [#263](https://github.com/oimus1976/agent-controller/issues/263), [#266](https://github.com/oimus1976/agent-controller/issues/266), [#272](https://github.com/oimus1976/agent-controller/issues/272), [#294](https://github.com/oimus1976/agent-controller/issues/294), [#297](https://github.com/oimus1976/agent-controller/issues/297), [#302](https://github.com/oimus1976/agent-controller/issues/302), [#305](https://github.com/oimus1976/agent-controller/issues/305), [#312](https://github.com/oimus1976/agent-controller/issues/312), [#313](https://github.com/oimus1976/agent-controller/issues/313).
-- Repository upkeep: [#180](https://github.com/oimus1976/agent-controller/issues/180), [#195](https://github.com/oimus1976/agent-controller/issues/195), [#246](https://github.com/oimus1976/agent-controller/issues/246), [#256](https://github.com/oimus1976/agent-controller/issues/256), [#258](https://github.com/oimus1976/agent-controller/issues/258).
+- Agent efficiency and AI usage, to decide together with [#333](https://github.com/oimus1976/agent-controller/issues/333): [#55](https://github.com/oimus1976/agent-controller/issues/55), [#174](https://github.com/oimus1976/agent-controller/issues/174), [#176](https://github.com/oimus1976/agent-controller/issues/176), [#177](https://github.com/oimus1976/agent-controller/issues/177).
+- Idea kept for later: [#296](https://github.com/oimus1976/agent-controller/issues/296).
+- Repository upkeep: [#180](https://github.com/oimus1976/agent-controller/issues/180), [#246](https://github.com/oimus1976/agent-controller/issues/246), [#258](https://github.com/oimus1976/agent-controller/issues/258).
 
 ## Where to look
 
