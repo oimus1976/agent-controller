@@ -37,11 +37,9 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <marker id="m-done-s" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M8,0.5 L0,4 L8,7.5 Z" fill="#3f8a3f"/></marker>
 </defs>
 <text x="21" y="31" class="title" text-anchor="start">マルチエージェント連携</text>
-<text x="1203" y="28" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.01・第2版）</text>
-<g class="ghost">
+<text x="1203" y="28" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.01・第3版）</text>
 <rect x="21" y="251" width="253" height="552" rx="10" class="cont"/>
-</g>
-<text x="264" y="271" class="ct" text-anchor="end">Mac 環境（同期実行）</text>
+<text x="264" y="271" class="ct" text-anchor="end">Windows（同期実行）</text>
 <rect x="323" y="251" width="448" height="552" rx="10" class="cont"/>
 <text x="759" y="271" class="ct" text-anchor="end">Cloudflare 基盤（クラウド）</text>
 <rect x="895" y="251" width="307" height="357" rx="10" class="cont"/>
@@ -105,31 +103,37 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <path d="M532,328 H538.5 V192 H807 V151" class="ln r ghost" marker-end="url(#m-r)"/>
 <g class="num gl"><rect x="616" y="179.5" width="18" height="11" rx="5.5"/><text x="625" y="187.5" text-anchor="middle">(3)</text></g>
 <text x="638" y="187.5" class="al r gl" text-anchor="start">ボードへ表示（台帳の6列）</text>
-<g class="ghost">
-<rect x="62" y="282" width="202" height="75" rx="7" class="box"/>
+<rect x="62" y="282" width="202" height="75" rx="7" class="box donebox"/>
 <text x="72" y="298" class="bt" text-anchor="start">T3 Code</text>
-<rect x="124" y="288" width="134" height="12" rx="3" class="chip"/>
-<text x="191.0" y="296.8" class="chipt" text-anchor="middle">セッション実行・管理の画面</text>
-<text x="72" y="312" class="t" text-anchor="start">Muse が操作する対象として独立</text>
+<rect x="122" y="288" width="100" height="12" rx="3" class="chip"/>
+<text x="172.0" y="296.8" class="chipt" text-anchor="middle">セッション実行・管理</text>
+<g class="badge"><rect x="232" y="288" width="26" height="12" rx="6"/><text x="245.0" y="296.8" text-anchor="middle">部分</text></g>
+<text x="72" y="312" class="td" text-anchor="start" textLength="184" lengthAdjust="spacingAndGlyphs">できている：Claude を動かし、Draft PR まで進める</text>
+<g class="ghost">
 <rect x="70" y="318" width="187" height="33" rx="4" class="sub"/>
-<text x="76" y="331" class="t" text-anchor="start" textLength="176" lengthAdjust="spacingAndGlyphs">MCP のツールでコアへ接続し、タスクを取得・提出</text>
-<text x="76" y="344" class="t" text-anchor="start">同期ワーカーの起動経路とは独立して操作する</text>
+<text x="76" y="331" class="t" text-anchor="start" textLength="176" lengthAdjust="spacingAndGlyphs">未：MCP のツールでコアへ接続し、タスクを取得・提出</text>
+<text x="76" y="344" class="t" text-anchor="start">未：Muse からの操作</text>
 <rect x="62" y="371" width="202" height="74" rx="7" class="box"/>
 <text x="72" y="390" class="bt" text-anchor="start">local-runner</text>
 <rect x="158" y="380" width="100" height="12" rx="3" class="chip"/>
 <text x="208.0" y="388.8" class="chipt" text-anchor="middle">ワーカー起動・実行係</text>
-<text x="72" y="414" class="t" text-anchor="start">コアの割り当てや Muse の手動実行を受けて、</text>
-<text x="72" y="428" class="t" text-anchor="start">Mac 内の各同期ワーカーを起動・実行する。</text>
-<rect x="58" y="472" width="202" height="40" rx="7" class="box"/>
-<text x="68" y="488" class="bt" text-anchor="start">Claude（Claude Code）</text>
-<rect x="205" y="478" width="50" height="12" rx="3" class="chip"/>
-<text x="230.0" y="486.8" class="chipt" text-anchor="middle">同期ワーカー</text>
-<text x="68" y="503" class="t" text-anchor="start">担当：実装・レビュー・調査</text>
-<rect x="58" y="517.5" width="202" height="40.0" rx="7" class="box"/>
-<text x="68" y="533.5" class="bt" text-anchor="start">Codex</text>
-<rect x="205" y="523.5" width="50" height="12.0" rx="3" class="chip"/>
-<text x="230.0" y="532.3" class="chipt" text-anchor="middle">同期ワーカー</text>
-<text x="68" y="548.5" class="t" text-anchor="start">クォータ枠：ChatGPT dots と同じ</text>
+<text x="72" y="424" class="t" text-anchor="start" textLength="184" lengthAdjust="spacingAndGlyphs">構想：コアの割り当てや Muse の手動実行を受けて、</text>
+<text x="72" y="436" class="t" text-anchor="start">各同期ワーカーを起動・実行する。</text>
+</g>
+<text x="72" y="408" class="al n" text-anchor="start">当面は作らない（T3 Code が実行役を担う）</text>
+<rect x="58" y="472" width="202" height="40" rx="7" class="box donebox"/>
+<text x="68" y="486" class="bt" text-anchor="start">Claude（Claude Code）</text>
+<rect x="205" y="477" width="50" height="12" rx="3" class="chip"/>
+<text x="230.0" y="485.8" class="chipt" text-anchor="middle">同期ワーカー</text>
+<text x="68" y="497" class="t" text-anchor="start">担当：実装・レビュー・調査</text>
+<text x="68" y="507.5" class="td" text-anchor="start" textLength="186" lengthAdjust="spacingAndGlyphs">できている：T3 Code での実装と、開発 PR の作成</text>
+<rect x="58" y="517.5" width="202" height="40.0" rx="7" class="box donebox"/>
+<text x="68" y="531.5" class="bt" text-anchor="start">Codex</text>
+<rect x="205" y="522.5" width="50" height="12.0" rx="3" class="chip"/>
+<text x="230.0" y="531.3" class="chipt" text-anchor="middle">同期ワーカー</text>
+<text x="68" y="542.5" class="t" text-anchor="start">クォータ枠：ChatGPT dots と同じ</text>
+<text x="68" y="553" class="td" text-anchor="start" textLength="186" lengthAdjust="spacingAndGlyphs">できている：開発 PR の作成と、GitHub でのレビュー</text>
+<g class="ghost">
 <rect x="58" y="563" width="202" height="40" rx="7" class="box"/>
 <text x="68" y="579" class="bt" text-anchor="start">Antigravity</text>
 <rect x="205" y="569" width="50" height="12" rx="3" class="chip"/>
@@ -152,6 +156,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <path d="M40,492 V537.5 H56" class="ln c ghost" marker-end="url(#m-c)"/>
 <path d="M40,537.5 V583 H56" class="ln c ghost" marker-end="url(#m-c)"/>
 <path d="M40,583 V629 H56" class="ln c ghost" marker-end="url(#m-c)"/>
+<path d="M62,340 H50 V482 H56" class="ln done" marker-end="url(#m-done)"/>
 <text x="86" y="463" class="al c gl" text-anchor="start">ワーカーを起動・実行</text>
 <path d="M260,492 H267 V564 H331" class="ln c ghost" marker-end="url(#m-c)"/>
 <path d="M260,629 H267 V564 H331" class="ln c ghost" marker-end="url(#m-c)"/>
@@ -199,7 +204,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <g class="ghost">
 <text x="350" y="613.0" class="t" text-anchor="start">未：鍵は主体ごとに作り直す</text>
 <text x="350" y="624.5" class="t" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">未：正式書き出しの GitHub 資格情報はコアだけ</text>
-<text x="350" y="636.0" class="t" text-anchor="start">未：ワーカーは GitHub の資格情報を持たない</text>
+<text x="350" y="636.0" class="t" text-anchor="start" textLength="174" lengthAdjust="spacingAndGlyphs">未：非同期ワーカーは GitHub の資格情報を持たない</text>
 <text x="350" y="647.5" class="t" text-anchor="start">未：署名と権限をコアで検証する</text>
 <rect x="350" y="655" width="174" height="14" rx="3" class="sdk"/>
 <text x="437.0" y="665.8" class="sdkt" text-anchor="middle">書き込みはコアだけ・本文は R2 へ保存</text>
@@ -319,7 +324,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 </g>
 <g class="ghost">
 <rect x="906" y="579" width="286" height="21" rx="3" class="chip"/>
-<text x="1049.0" y="596.8" class="chipt" text-anchor="middle">非同期ワーカー共通：GitHub 資格情報を持たず、直接出し入れしない</text>
+<text x="1049.0" y="592.3" class="chipt" text-anchor="middle">Tasks・dots・Duet 共通：GitHub 資格情報を持たず、直接出し入れしない</text>
 </g>
 <path d="M760,302.8 H904" class="ln c ghost" marker-end="url(#m-c)"/>
 <text x="843" y="297.8" class="al c gl" text-anchor="middle">取得（claim）</text>
@@ -340,30 +345,52 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <text x="843" y="425" class="al done" text-anchor="middle">未読取得・投稿・返信</text>
 <path d="M762,449 H904" class="ln done" marker-end="url(#m-done)" marker-start="url(#m-done-s)"/>
 <path d="M762,473.5 H904" class="ln done" marker-end="url(#m-done)" marker-start="url(#m-done-s)"/>
-<path d="M760,351 H778.5 V689 H904" class="ln b ghost" marker-end="url(#m-b)"/>
+<path d="M760,351 H778.5 V720 H904" class="ln b ghost" marker-end="url(#m-b)"/>
 <path d="M760,480 H778.5 M760,564 H778.5" class="ln b ghost"/>
-<text x="845" y="683" class="al b gl" text-anchor="middle">ai-inbox へ配置</text>
-<text x="845" y="700" class="al b gl" text-anchor="middle">成果物（MCP 経由）</text>
-<g class="ghost">
+<text x="836" y="715" class="al b gl" text-anchor="middle">ai-inbox へ配置</text>
+<text x="831" y="731" class="al b gl" text-anchor="middle">成果物（MCP 経由）</text>
 <rect x="895" y="622" width="307" height="182" rx="10" class="cont"/>
-<text x="918" y="645" class="bt" text-anchor="start">GitHub</text>
-<text x="962" y="645" class="t" text-anchor="start">外部リポジトリ（ワーカーは直接出し入れしない）</text>
-<rect x="906" y="657" width="286" height="65" rx="7" class="box"/>
-<text x="914" y="673" class="bt" text-anchor="start">ai-inbox（成果物の置き場）</text>
-<rect x="1118" y="662" width="68" height="12" rx="3" class="chip"/>
-<text x="1152.0" y="670.8" class="chipt" text-anchor="middle">MCP 経由で配置</text>
-<text x="914" y="688" class="t" text-anchor="start">対象：Tasks（gtasks-mcp）・dots（dots-mcp 相当）・Duet（duet-mcp）</text>
-<text x="914" y="701" class="t" text-anchor="start">成果物を置き、あわせて提出がコアの台帳に記録されて完了が分かる</text>
-<text x="914" y="714" class="t" text-anchor="start">ワーカー自身は GitHub へ直接出し入れしない</text>
-<rect x="906" y="728" width="286" height="65" rx="7" class="box"/>
-<text x="914" y="745" class="bt" text-anchor="start">履歴・アーカイブ（正式書き出し先）</text>
-<rect x="1106" y="733" width="80" height="12" rx="3" class="chip"/>
-<text x="1146.0" y="741.8" class="chipt" text-anchor="middle">一方通行の書き出し先</text>
-<text x="914" y="762" class="t" text-anchor="start">exporter が台帳から一方通行で書き出す（ミラーは作らない）</text>
-<text x="914" y="777" class="t" text-anchor="start">コアの資格情報だけを使い、ワーカーは直接書き込まない</text>
+<text x="906" y="638" class="bt" text-anchor="start">GitHub</text>
+<text x="950" y="638" class="t" text-anchor="start">外部リポジトリ（非同期ワーカーは直接出し入れしない）</text>
+<rect x="906" y="645" width="286" height="44" rx="7" class="box donebox"/>
+<text x="914" y="659" class="bt" text-anchor="start">開発リポジトリ（PR・CI・レビュー）</text>
+<g class="badge"><rect x="1141" y="650" width="46" height="12" rx="6"/><text x="1164.0" y="658.8" text-anchor="middle">できている</text></g>
+<text x="914" y="671" class="t" text-anchor="start">Claude と Codex が自分の資格情報で PR を作り、直接更新する</text>
+<text x="914" y="683" class="t" text-anchor="start">CI と独立レビュー（GitHub 上の Codex）の結果もここに残る</text>
+<g class="ghost">
+<rect x="906" y="693" width="286" height="54" rx="7" class="box"/>
+<text x="914" y="707" class="bt" text-anchor="start">ai-inbox（成果物の置き場）</text>
+<rect x="1118" y="697.5" width="68" height="12" rx="3" class="chip"/>
+<text x="1152.0" y="706.3" class="chipt" text-anchor="middle">MCP 経由で配置</text>
+<text x="914" y="718.5" class="t" text-anchor="start">対象：Tasks（gtasks-mcp）・dots（dots-mcp 相当）・Duet（duet-mcp）</text>
+<text x="914" y="730" class="t" text-anchor="start">成果物を置き、あわせて提出がコアの台帳に記録されて完了が分かる</text>
+<text x="914" y="741.5" class="t" text-anchor="start">非同期ワーカー自身は GitHub へ直接出し入れしない</text>
+<rect x="906" y="751" width="286" height="46" rx="7" class="box"/>
+<text x="914" y="765" class="bt" text-anchor="start">履歴・アーカイブ（正式書き出し先）</text>
+<rect x="1106" y="755.5" width="80" height="12" rx="3" class="chip"/>
+<text x="1146.0" y="764.3" class="chipt" text-anchor="middle">一方通行の書き出し先</text>
+<text x="914" y="778" class="t" text-anchor="start">exporter が台帳から一方通行で書き出す（ミラーは作らない）</text>
+<text x="914" y="790" class="t" text-anchor="start">コアの資格情報だけを使い、ワーカーは直接書き込まない</text>
 </g>
-<path d="M760,760.5 H904" class="ln r ghost" marker-end="url(#m-r)"/>
-<text x="843" y="755" class="al r gl" text-anchor="middle">一方通行書き出し</text>
+<path d="M260,499 H270 V811.5 H883 V667 H904" class="ln done" marker-end="url(#m-done)"/>
+<path d="M260,545 H270" class="ln done"/>
+<text x="827" y="807.5" class="al done" text-anchor="middle">開発 PR を直接作成・更新</text>
+<path d="M760,774 H904" class="ln r ghost" marker-end="url(#m-r)"/>
+<text x="831" y="769" class="al r gl" text-anchor="middle">一方通行書き出し</text>
+<rect x="895" y="157" width="307" height="86" rx="7" class="box donebox"/>
+<text x="906" y="172" class="bt" text-anchor="start">Agent Controller（規則と合否判定）</text>
+<g class="badge"><rect x="1151" y="161.5" width="46" height="12" rx="6"/><text x="1174.0" y="170.3" text-anchor="middle">できている</text></g>
+<text x="906" y="185" class="t" text-anchor="start">AI 向けの規則を持ち、開発 PR の最新 HEAD の合否を判定する</text>
+<text x="906" y="197" class="t" text-anchor="start">CI・独立レビュー・未解決の指摘を GitHub から読む（書き込みなし）</text>
+<text x="906" y="209" class="t" text-anchor="start">判定は担当の AI が実行する。Ready とマージは規則の条件に従う</text>
+<g class="ghost">
+<rect x="904" y="217" width="289" height="19" rx="4" class="sub"/>
+<text x="910" y="229.5" class="t" text-anchor="start">未：Muse の「検証・受理」も、開発 PR ではこの判定を使う</text>
+</g>
+<path d="M1192,667 H1213 V200 H1204" class="ln done" marker-end="url(#m-done)"/>
+<text x="1202" y="618" class="al done" text-anchor="end">CI・レビュー・指摘を読み取り</text>
+<path d="M895,165 H585 V141" class="ln done" marker-end="url(#m-done)"/>
+<text x="700" y="161" class="al done" text-anchor="middle">開発 PR の合否を担当の AI が報告</text>
 <path d="M760,458 H766 V698 H762" class="ln done" marker-end="url(#m-done)"/>
 <path d="M760,713 H790 V222 H256 V151" class="ln done" marker-end="url(#m-done)"/>
 <text x="690" y="218" class="al done" text-anchor="middle">新着 → Muse → 利用者へ報告</text>
@@ -389,7 +416,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <text x="1203" y="836" class="t" text-anchor="end">状態はコアだけが書き込み、台帳には参照・ハッシュ・大きさだけが記録される。</text>
 <text x="1203" y="855" class="t" text-anchor="end">同期側の枠が切れたときは、非同期ワーカー（Tasks・dots・Duet）で先行調査や先行レビューを補う。</text>
 <text x="21" y="876" class="t" text-anchor="start">実行結果の戻り経路：(1) ワーカーが提出（MCP 経由で ai-inbox・R2 へ置き台帳へ記録）→ (2) オーケストレーターが検証・コアが受理して台帳へ記録 → (3) ボードへ表示・Muse が利用者へ報告</text>
-<text x="1203" y="876" class="td" text-anchor="end">※ 現在は BBS 投稿＋ポーラー報告まで</text>
+<text x="1203" y="876" class="td" text-anchor="end">※ 現在は BBS の報告と、開発 PR の合否報告まで</text>
 <text x="21" y="895" class="t" text-anchor="start">Muse Gadget SDK：コアから Muse への通知（提出受付の合図と監視通知）は 1 本で届く。dots の MCP Events 起動経路とは独立している。</text>
 <text x="1203" y="895" class="t" text-anchor="end">新基盤の構成を示す（local-runner と T3 Code の MCP 接続を含む）。元の絵の dots-mcp は ai-bbs に統合。</text>
 </svg>
