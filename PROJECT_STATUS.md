@@ -2,7 +2,7 @@
 
 > **This file is an index, not an authority.** Do not infer PR, head, CI, review, or authorization state from it. Before acting, re-read those facts from GitHub and CI. For each workstream, the authority is its Issue: read the latest checkpoint comment there.
 
-- **as_of:** 2027-01-01, reconciled against `main` at `e2b5f0b`. This is an advisory freshness hint only.
+- **as_of:** 2027-01-01, reconciled against `main` at `6ac02bb`. This is an advisory freshness hint only.
 - **Entry point for workers:** [`AGENTS.md`](AGENTS.md). **Rules:** [`docs/governance/rules.md`](docs/governance/rules.md).
 - **Roadmap and priority authority:** [#336](https://github.com/oimus1976/agent-controller/issues/336) (adopted 2026-11-25) owns stage ordering and priority; individual workstream Issues/GitHub/CI own per-workstream specs, status, and operational authorization, and existing ADRs ([#12](https://github.com/oimus1976/agent-controller/issues/12), [#90](https://github.com/oimus1976/agent-controller/issues/90), [#179](https://github.com/oimus1976/agent-controller/issues/179), [#199](https://github.com/oimus1976/agent-controller/issues/199)) remain unchanged. The division of roles decided on 2026-12-31 is in [#367](https://github.com/oimus1976/agent-controller/issues/367).
 
@@ -16,7 +16,8 @@ Product compass: [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md).
 
 ## Main line
 
-- No development line is active. The division of roles in [#367](https://github.com/oimus1976/agent-controller/issues/367) is on `main`: T3 Code runs the work, and this repository keeps the rules and the PR verdict.
+- The owner chose the multi-agent setup in the [integration map](docs/integration-map/README.md) as the current line. Its first item, a minimal task ledger, is at the design stage only ([#378](https://github.com/oimus1976/agent-controller/issues/378)).
+- The division of roles in [#367](https://github.com/oimus1976/agent-controller/issues/367) is on `main`: T3 Code runs the work, and this repository keeps the rules and the PR verdict.
 - Roadmap [#336](https://github.com/oimus1976/agent-controller/issues/336) orders what comes next. Confirm the item with the owner before starting it.
 
 ## Active workstreams
@@ -25,6 +26,7 @@ This table lists pointers only. Status comes from each authority Issue's latest 
 
 | Workstream | Authority Issue | Related Issues / PRs | Checkpoints |
 |---|---|---|---|
+| Minimal task ledger for the multi-agent setup (design only; building and deploying are not approved) | [#378](https://github.com/oimus1976/agent-controller/issues/378) | [integration map](docs/integration-map/README.md) | comments on #378 |
 | Private Windows CI autorun (running; change only when it breaks) | [#362](https://github.com/oimus1976/agent-controller/issues/362) | parent [#207](https://github.com/oimus1976/agent-controller/issues/207); [credential runbook](docs/operations/private-ci-target-credential.md), [autorun runbook](docs/operations/private-ci-autorun.md); unattended jobs only inside an owner-created standing permission ([rules §8](docs/governance/rules.md)) | comments on #362 |
 | AI usage collection and Life Dashboard publication (on hold until the owner decides) | [#333](https://github.com/oimus1976/agent-controller/issues/333) | [#359](https://github.com/oimus1976/agent-controller/issues/359), [life-dashboard #235](https://github.com/oimus1976/life-dashboard/issues/235) | comments on #333 |
 

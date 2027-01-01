@@ -37,7 +37,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <marker id="m-done-s" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M8,0.5 L0,4 L8,7.5 Z" fill="#3f8a3f"/></marker>
 </defs>
 <text x="21" y="31" class="title" text-anchor="start">マルチエージェント連携</text>
-<text x="1203" y="28" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.01・第3版）</text>
+<text x="1203" y="28" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.01・第4版）</text>
 <rect x="21" y="251" width="253" height="552" rx="10" class="cont"/>
 <text x="264" y="271" class="ct" text-anchor="end">Windows（同期実行）</text>
 <rect x="323" y="251" width="448" height="552" rx="10" class="cont"/>
@@ -176,7 +176,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <text x="342" y="309" class="t" text-anchor="start">状態の元データ・書き込みはコアだけ</text>
 <g class="ghost">
 <rect x="342" y="315" width="190" height="96" rx="7" class="sub"/>
-<text x="350" y="329" class="bt" text-anchor="start" textLength="172" lengthAdjust="spacingAndGlyphs">台帳（Durable Object の SQLite）</text>
+<text x="350" y="329" class="bt" text-anchor="start">台帳（最初は D1 の SQLite）</text>
 <text x="350" y="341" class="t" text-anchor="start" textLength="174" lengthAdjust="spacingAndGlyphs">参照・ハッシュ・大きさだけを記録（本文は R2）</text>
 <text x="350" y="352" class="t" text-anchor="start">提出を受理・記録し6列の状態を管理する</text>
 <rect x="348" y="360" width="179" height="46" rx="5" class="sdk"/>
