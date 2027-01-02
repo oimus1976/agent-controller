@@ -1,4 +1,4 @@
-<svg viewBox="0 0 1224 914" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="マルチエージェント連携図">
+<svg viewBox="0 0 1224 1098" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="マルチエージェント連携図">
 <style>
 svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu Gothic UI",sans-serif}
 .title{font-size:22px;font-weight:700;fill:#222}
@@ -37,7 +37,7 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <marker id="m-done-s" markerUnits="userSpaceOnUse" markerWidth="9" markerHeight="8" refX="0" refY="4" orient="auto"><path d="M8,0.5 L0,4 L8,7.5 Z" fill="#3f8a3f"/></marker>
 </defs>
 <text x="21" y="31" class="title" text-anchor="start">マルチエージェント連携</text>
-<text x="1203" y="28" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.01・第4版）</text>
+<text x="1203" y="28" class="t" text-anchor="end">2026.12.30（現況反映：2027.01.02・第5版）</text>
 <rect x="21" y="251" width="253" height="552" rx="10" class="cont"/>
 <text x="264" y="271" class="ct" text-anchor="end">Windows（同期実行）</text>
 <rect x="323" y="251" width="448" height="552" rx="10" class="cont"/>
@@ -174,11 +174,13 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 </g>
 <text x="342" y="297" class="bt" text-anchor="start">Cloudflare オーケストレーターコア</text>
 <text x="342" y="309" class="t" text-anchor="start">状態の元データ・書き込みはコアだけ</text>
-<g class="ghost">
+<g>
 <rect x="342" y="315" width="190" height="96" rx="7" class="sub"/>
-<text x="350" y="329" class="bt" text-anchor="start">台帳（最初は D1 の SQLite）</text>
-<text x="350" y="341" class="t" text-anchor="start" textLength="174" lengthAdjust="spacingAndGlyphs">参照・ハッシュ・大きさだけを記録（本文は R2）</text>
-<text x="350" y="352" class="t" text-anchor="start">提出を受理・記録し6列の状態を管理する</text>
+<text x="350" y="329" class="bt" text-anchor="start">台帳・本人承認ページ（D1）</text>
+<text x="350" y="341" class="t" text-anchor="start" textLength="174" lengthAdjust="spacingAndGlyphs">本人がカードの版を承認 → 担当が受け取る</text>
+<text x="350" y="352" class="t" text-anchor="start">提出 → 確認 → 完了（全体の自動連携は未完）</text>
+</g>
+<g class="ghost">
 <rect x="348" y="360" width="179" height="46" rx="5" class="sdk"/>
 <text x="354" y="374" class="bt" text-anchor="start">Muse Gadget SDK</text>
 <text x="521" y="374" class="sdkt" text-anchor="end">Muse 宛て（1本）</text>
@@ -416,7 +418,36 @@ svg{background:#fff;font-family:"Hiragino Kaku Gothic ProN","Noto Sans JP","Yu G
 <text x="1203" y="836" class="t" text-anchor="end">状態はコアだけが書き込み、台帳には参照・ハッシュ・大きさだけが記録される。</text>
 <text x="1203" y="855" class="t" text-anchor="end">同期側の枠が切れたときは、非同期ワーカー（Tasks・dots・Duet）で先行調査や先行レビューを補う。</text>
 <text x="21" y="876" class="t" text-anchor="start">実行結果の戻り経路：(1) ワーカーが提出（MCP 経由で ai-inbox・R2 へ置き台帳へ記録）→ (2) オーケストレーターが検証・コアが受理して台帳へ記録 → (3) ボードへ表示・Muse が利用者へ報告</text>
-<text x="1203" y="876" class="td" text-anchor="end">※ 現在は BBS の報告と、開発 PR の合否報告まで</text>
+<text x="1203" y="876" class="td" text-anchor="end">※ 台帳・承認ページと、通知の進捗は下段を参照</text>
 <text x="21" y="895" class="t" text-anchor="start">Muse Gadget SDK：コアから Muse への通知（提出受付の合図と監視通知）は 1 本で届く。dots の MCP Events 起動経路とは独立している。</text>
 <text x="1203" y="895" class="t" text-anchor="end">新基盤の構成を示す（local-runner と T3 Code の MCP 接続を含む）。元の絵の dots-mcp は ai-bbs に統合。</text>
+<g id="approval-notification">
+<rect x="20" y="914" width="1184" height="170" rx="10" fill="#f5f9fb" stroke="#93adbb"/>
+<text x="36" y="937" class="ct">本人への承認通知と復帰後の照合</text>
+<text x="1185" y="937" class="bt" text-anchor="end">通知は承認の代わりにならない。承認の正本は台帳のカード ID と版。</text>
+<text x="37" y="974" class="bt">PC 稼働時</text>
+<rect x="152" y="949" width="238" height="42" rx="6" fill="#e1f3ec" stroke="#478871" />
+<text x="163" y="966" class="bt">Windows 復帰タイマー</text><text x="163" y="981" class="t">30分ごと・スリープ復帰は検証待ち</text>
+<text x="397" y="974" class="bt">→</text>
+<rect x="415" y="949" width="238" height="42" rx="6" fill="#e1f3ec" stroke="#478871" />
+<text x="426" y="966" class="bt">Codex が巡回</text><text x="426" y="981" class="t">本人の判断が必要か確認</text>
+<text x="660" y="974" class="bt">→</text>
+<rect x="678" y="949" width="238" height="42" rx="6" fill="#e1f3ec" stroke="#478871" />
+<text x="689" y="966" class="bt">本人宛てメール</text><text x="689" y="981" class="t">受信確認済み・個別リンクは実案件待ち</text>
+<text x="923" y="974" class="bt">→</text>
+<rect x="941" y="949" width="238" height="42" rx="6" fill="#e1f3ec" stroke="#478871" />
+<text x="952" y="966" class="bt">承認ページ</text><text x="952" y="981" class="t">本人が対象と版を確認して判断</text>
+<text x="37" y="1029" class="bt">PC 停止時の案</text>
+<rect x="152" y="1004" width="238" height="42" rx="6" fill="#fff" stroke="#8698aa" stroke-dasharray="5 3"/>
+<text x="163" y="1021" class="bt">台帳の未承認カード</text><text x="163" y="1036" class="t">PC 側だけに残った依頼は検知不可</text>
+<text x="397" y="1029" class="bt">→</text>
+<rect x="415" y="1004" width="238" height="42" rx="6" fill="#fff" stroke="#8698aa" stroke-dasharray="5 3"/>
+<text x="426" y="1021" class="bt">Muse が状態を確認</text><text x="426" y="1036" class="t">初回と24時間後を区別して重複を防ぐ</text>
+<text x="660" y="1029" class="bt">→</text>
+<rect x="678" y="1004" width="238" height="42" rx="6" fill="#fff" stroke="#8698aa" stroke-dasharray="5 3"/>
+<text x="689" y="1021" class="bt">本人へリンク通知</text><text x="689" y="1036" class="t">解決済み・旧版なら送信しない</text>
+<text x="923" y="1029" class="bt">→</text>
+<rect x="941" y="1004" width="238" height="42" rx="6" fill="#fff" stroke="#8698aa" stroke-dasharray="5 3"/>
+<text x="952" y="1021" class="bt">PC 復帰後</text><text x="952" y="1036" class="t">同じ版の承認と担当を台帳で再確認</text>
+<text x="36" y="1073" class="t">破線は設計案。PC の電源が切れているとローカル巡回は動かない。承認ページを開いただけでは実行されない。</text></g>
 </svg>

@@ -16,7 +16,7 @@ Product compass: [`docs/NORTH_STAR.md`](docs/NORTH_STAR.md).
 
 ## Main line
 
-- The owner chose the multi-agent setup in the [integration map](docs/integration-map/README.md) as the current line. Its first item, a minimal task ledger, is at the design stage only ([#378](https://github.com/oimus1976/agent-controller/issues/378)).
+- The owner chose the multi-agent setup in the [integration map](docs/integration-map/README.md) as the current line. Its first item, a minimal task ledger, has a recorded end-to-end run ([#378](https://github.com/oimus1976/agent-controller/issues/378)).
 - The division of roles in [#367](https://github.com/oimus1976/agent-controller/issues/367) is on `main`: T3 Code runs the work, and this repository keeps the rules and the PR verdict.
 - Roadmap [#336](https://github.com/oimus1976/agent-controller/issues/336) orders what comes next. Confirm the item with the owner before starting it.
 
@@ -26,7 +26,8 @@ This table lists pointers only. Status comes from each authority Issue's latest 
 
 | Workstream | Authority Issue | Related Issues / PRs | Checkpoints |
 |---|---|---|---|
-| Minimal task ledger for the multi-agent setup (design only; building and deploying are not approved) | [#378](https://github.com/oimus1976/agent-controller/issues/378) | [integration map](docs/integration-map/README.md) | comments on #378 |
+| Approval notification paths (map only) | [#380](https://github.com/oimus1976/agent-controller/issues/380) | [integration map](docs/integration-map/README.md) | comments on #380 |
+| Minimal task ledger for the multi-agent setup (see the issue for scope and approvals) | [#378](https://github.com/oimus1976/agent-controller/issues/378) | [integration map](docs/integration-map/README.md) | comments on #378 |
 | Private Windows CI autorun (running; change only when it breaks) | [#362](https://github.com/oimus1976/agent-controller/issues/362) | parent [#207](https://github.com/oimus1976/agent-controller/issues/207); [credential runbook](docs/operations/private-ci-target-credential.md), [autorun runbook](docs/operations/private-ci-autorun.md); unattended jobs only inside an owner-created standing permission ([rules §8](docs/governance/rules.md)) | comments on #362 |
 | AI usage collection and Life Dashboard publication (on hold until the owner decides) | [#333](https://github.com/oimus1976/agent-controller/issues/333) | [#359](https://github.com/oimus1976/agent-controller/issues/359), [life-dashboard #235](https://github.com/oimus1976/life-dashboard/issues/235) | comments on #333 |
 
